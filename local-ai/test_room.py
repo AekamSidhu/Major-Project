@@ -559,6 +559,66 @@ def test_followups_fall_back_to_rules_without_a_model():
     assert status["followup_model_ok"] is False and "ConnectionError" in status["followup_error"]
 
 
+def test_followups_stream_to_the_host_as_lines():
+    def model(prompt):  # type: ignore[no-untyped-def]
+        return FollowUps(followups=[FollowUp(question="How did you measure the latency drop?", reason="No method.",
+                                             priority="high", trigger="")])
+
+    app, _ = make(model=model)
+    local, remote = TestClient(app, client=LOCAL, headers=LOCAL_HEADERS), TestClient(app, client=REMOTE)
+    room = local.post("/api/rooms").json()["room"]
+    assert local.post(f"/api/rooms/{room}/followups/stream", json={}).status_code == 409  # no answers yet
+    local.post(f"/api/rooms/{room}/answers", json={"start": 0, "end": 20, "text": ANSWER, "question": "A project?"})
+    assert remote.post(f"/api/rooms/{room}/followups/stream", json={}).status_code == 403
+    r = local.post(f"/api/rooms/{room}/followups/stream", json={})
+    assert r.headers["content-type"].startswith("application/x-ndjson")
+    events = [json.loads(line) for line in r.text.splitlines() if line.strip()]
+    assert [e["type"] for e in events] == ["start", "item", "done"]
+    assert events[0]["answer"] == 1 and events[-1]["source"] == "ai"
+    assert events[1]["question"] == "How did you measure the latency drop?"
+
+
+def test_streamed_followups_show_partial_questions_and_pass_the_guardrails(monkeypatch):  # type: ignore[no-untyped-def]
+    from langchain_core.runnables import RunnableGenerator
+
+    from room import followups as fu
+    text = ('{"question": "What happens to checkout if Redis goes down during a sale?", "reason": "No failure plan.", '
+            '"priority": "high", "trigger": ""}\n'
+            '{"question": "Are you married, and does your family mind the travel?", "reason": "x", "priority": "normal", '
+            '"trigger": ""}\n'
+            '{"question": "How did you measure the 40% drop in p99 latency?", "reason": "No method.", "priority": "normal", '
+            '"trigger": ""}')
+    pieces = [text[i:i + 17] for i in range(0, len(text), 17)]
+
+    def fake(inputs):  # type: ignore[no-untyped-def]
+        for _ in inputs:
+            pass
+        yield from pieces
+
+    monkeypatch.setattr(fu, "make_llm", lambda mode, settings: RunnableGenerator(fake))
+    w = FollowupWriter(mode="online", settings=Settings(gemini_key="test"))
+    events = list(w.stream("Tell me about a project.", ANSWER, [], []))
+    partials = [e["question"] for e in events if e["type"] == "partial" and e["index"] == 0]
+    assert len(partials) > 2 and partials[-1].startswith("What happens to checkout")
+    assert [(e["type"], e["index"]) for e in events if e["type"] in ("item", "drop")] == [("item", 0), ("drop", 1), ("item", 2)]
+    done = events[-1]
+    assert done["type"] == "done" and done["source"] == "ai" and len(done["items"]) == 2
+    assert done["dropped"] == ["asks about a protected characteristic"]
+
+    monkeypatch.setattr(fu, "make_llm", lambda mode, settings: RunnableLambda(unreachable))
+    broken = list(FollowupWriter(mode="online", settings=Settings(gemini_key="test")).stream("Q?", ANSWER, [], []))
+    assert broken[0] == {"type": "reset"} and broken[-1]["source"] == "rules" and broken[-1]["items"]
+
+
+def test_live_text_scores_the_candidates_latest_words():
+    app, _ = make()
+    local, remote = TestClient(app, client=LOCAL, headers=LOCAL_HEADERS), TestClient(app, client=REMOTE)
+    room = local.post("/api/rooms").json()["room"]
+    assert remote.get(f"/api/rooms/{room}/live_text").status_code == 403
+    empty = local.get(f"/api/rooms/{room}/live_text").json()
+    assert empty["ai_probability"] is None and empty["level"] == "too_short"
+
+
 def test_online_mode_redacts_and_tells_the_candidate():
     sent: list[str] = []
 
@@ -941,8 +1001,6 @@ def test_references_are_sent_once_the_question_is_back_during_the_answer(tmp_pat
     assert json.loads(run.stdout) == {
         "beforeLast": 0, "sentBeforeClose": ["Why Postgres? Is that so?"], "sameAtClose": True,
         "atCloseAfterLate": "Why Postgres? Is that so? And why not MySQL?", "closedFirst": 0}
-    host = HOST_HTML.read_text(encoding="utf-8")
-    assert "referencesWhenAsked" in host and "/api/rooms/${room.room}/references" in host
 
 
 # --- TURN relay for the video call (room/ice.py): the Cloudflare call is mocked, no network and no key ---

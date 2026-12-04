@@ -31,7 +31,7 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Iterator, Literal
 
 from langchain_core.messages import BaseMessage
 from langchain_core.prompts import ChatPromptTemplate
@@ -101,6 +101,30 @@ Follow-ups already suggested:
 
 PROMPT = ChatPromptTemplate.from_messages([("system", SYSTEM), ("human", HUMAN)])
 
+# Streaming: one JSON object per line, "question" first, so each question can be shown while it is written.
+STREAM_FORMAT = """
+
+Output format: one JSON object per line and nothing else (no list, no code fences, no prose). Keys in \
+this order: "question", "reason", "priority", "trigger". Example line:
+{"question": "...", "reason": "...", "priority": "high", "trigger": "..."}"""
+STREAM_PROMPT = ChatPromptTemplate.from_messages([("system", SYSTEM.replace("{", "{{").replace("}", "}}") + STREAM_FORMAT.replace("{", "{{").replace("}", "}}")),
+                                                  ("human", HUMAN)])
+_PARTIAL_QUESTION = re.compile(r'"question"\s*:\s*"((?:[^"\\]|\\.)*)')
+
+
+def _chunk_text(chunk: Any) -> str:
+    content = getattr(chunk, "content", chunk)
+    if isinstance(content, list):  # Gemini can stream parts
+        return "".join(p.get("text", "") if isinstance(p, dict) else str(p) for p in content)
+    return str(content or "")
+
+
+def _unescape(fragment: str) -> str:
+    try:
+        return json.loads('"' + fragment.rstrip("\\") + '"')
+    except json.JSONDecodeError:
+        return fragment.replace('\\"', '"')
+
 
 class FollowUp(BaseModel):
     question: str = Field(description="One open question, a single sentence of at most 30 words, that the interviewer can read aloud.")
@@ -154,6 +178,13 @@ class Settings:
 
 def make_model(mode: str, settings: Settings) -> Runnable:
     """The chat model for a mode, asked for structured output, with plain text as a fallback."""
+    llm = make_llm(mode, settings)
+    # Some small models break the schema now and then; their plain text is parsed instead.
+    return llm.with_structured_output(FollowUps).with_fallbacks([llm], exceptions_to_handle=(ValueError, KeyError, TypeError))
+
+
+def make_llm(mode: str, settings: Settings) -> Any:
+    """The plain chat model for a mode (streams text)."""
     if mode == "local":
         from langchain_ollama import ChatOllama
 
@@ -170,8 +201,7 @@ def make_model(mode: str, settings: Settings) -> Runnable:
                                      temperature=0.3, max_retries=1, timeout=45, **extra)
     else:
         raise ValueError(f"no model for mode {mode!r}")
-    # Some small models break the schema now and then; their plain text is parsed instead.
-    return llm.with_structured_output(FollowUps).with_fallbacks([llm], exceptions_to_handle=(ValueError, KeyError, TypeError))
+    return llm
 
 
 # ---------------------------------------------------------------------------
@@ -266,6 +296,7 @@ class FollowupWriter:
             raise ValueError(f"follow-up mode must be one of {MODES}")
         self._model = model
         self._chain: Runnable | None = None
+        self._stream_chain: Runnable | None = None
         self.model_ok: bool | None = None  # unknown until the first call
         self.last_error = ""
 
@@ -306,3 +337,82 @@ class FollowupWriter:
                 LOG.info("follow-up model unavailable (%s); using rules", self.last_error)
         return {"source": "rules", "mode": self.mode, "model": None, "items": rule_followups(question, answer, previous),
                 "dropped": dropped}
+
+    def stream(self, question: str, answer: str, transcript: list[dict[str, Any]], previous: list[str],
+               candidate_name: str = "") -> Iterator[dict[str, Any]]:
+        """Follow-ups as events while the model writes them.
+
+        {"type": "partial", "index": i, "question": "..."}   the question so far
+        {"type": "item", "index": i, ...follow-up}            passed the guardrails
+        {"type": "drop", "index": i, "reason": "..."}         held back by the guardrails
+        {"type": "done", "source", "mode", "model", "items"}  the final list (rules when the model gave nothing)
+        """
+        if self._model is not None or self.mode == "rules" or not answer.strip():  # tests and rules: no streaming
+            result = self.write(question, answer, transcript, previous, candidate_name)
+            for i, item in enumerate(result["items"]):
+                yield {"type": "item", "index": i, **item}
+            yield {"type": "done", **result}
+            return
+        data = {"question": question, "answer": answer, "transcript": transcript, "previous": previous,
+                "candidate_name": candidate_name, "redact": self.online}
+        earlier = [s["text"] for s in transcript if s["speaker"] == "interviewer"] + list(previous)
+        kept: list[dict[str, str]] = []
+        dropped: list[str] = []
+        index, buffer, shown = 0, "", ""
+
+        def finish(line: str) -> Iterator[dict[str, Any]]:
+            nonlocal index
+            line = line.strip().strip("`").rstrip(",")
+            if not line.startswith("{"):
+                return
+            found = parse_followups(line)
+            checked = guardrails.check_followups(found, question, answer, earlier + [k["question"] for k in kept],
+                                                 MAX_FOLLOWUPS - len(kept)) if found else None
+            if checked and checked.kept:
+                kept.append(checked.kept[0])
+                yield {"type": "item", "index": index, **checked.kept[0]}
+            else:
+                why = checked.dropped[0][1] if checked and checked.dropped else "unreadable"
+                dropped.append(why)
+                LOG.info("guardrail dropped a streamed follow-up (%s)", why)
+                yield {"type": "drop", "index": index, "reason": why}
+            index += 1
+
+        try:
+            if self._stream_chain is None:
+                self._stream_chain = RunnableLambda(guard_input) | STREAM_PROMPT | make_llm(self.mode, self.settings)
+            for chunk in self._stream_chain.stream(data):
+                buffer += _chunk_text(chunk)
+                while "\n" in buffer and len(kept) < MAX_FOLLOWUPS:
+                    line, buffer = buffer.split("\n", 1)
+                    shown = ""
+                    yield from finish(line)
+                if len(kept) >= MAX_FOLLOWUPS:
+                    break
+                partial = _PARTIAL_QUESTION.search(buffer)
+                if partial and buffer.lstrip().startswith("{"):
+                    text = _unescape(partial.group(1))
+                    if text != shown:
+                        shown = text
+                        yield {"type": "partial", "index": index, "question": text}
+            if buffer.strip() and len(kept) < MAX_FOLLOWUPS:
+                yield from finish(buffer)
+            if kept:
+                self.model_ok, self.last_error = True, ""
+                yield {"type": "done", "source": "ai", "mode": self.mode, "model": self.model_name, "items": kept,
+                       "dropped": dropped}
+                return
+            self.last_error = "the model gave no follow-ups that passed the guardrails"
+        except Exception as error:  # model missing, unreachable, out of quota...
+            self.model_ok = False
+            self.last_error = f"{type(error).__name__}: {error}"[:300]
+            LOG.info("follow-up model unavailable (%s); using rules", self.last_error)
+            if kept:
+                yield {"type": "done", "source": "ai", "mode": self.mode, "model": self.model_name, "items": kept,
+                       "dropped": dropped}
+                return
+        items = rule_followups(question, answer, previous)
+        yield {"type": "reset"}
+        for i, item in enumerate(items):
+            yield {"type": "item", "index": i, **item}
+        yield {"type": "done", "source": "rules", "mode": self.mode, "model": None, "items": items, "dropped": dropped}
