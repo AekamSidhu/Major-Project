@@ -114,7 +114,7 @@ secret in `~/.openmeet/room.env` as `OPENMEET_TURN_CLOUDFLARE_KEY_ID` and
 `OPENMEET_TURN_CLOUDFLARE_TOKEN`. Any other TURN server works too:
 `OPENMEET_TURN_URLS` (comma-separated), `OPENMEET_TURN_USERNAME`,
 `OPENMEET_TURN_CREDENTIAL`. The server prints the relay at startup, hands each
-browser short-lived credentials (never the key) after its room key checks out,
+browser short-lived credentials (6 hours; never the key) after its room key checks out,
 and the join page tells the candidate the call may pass through the relay. The
 relay is used only when a direct route fails, and the media stays end-to-end
 encrypted, so the relay cannot see or hear it. Once connected, the host pill

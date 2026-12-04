@@ -25,8 +25,10 @@ LOG = logging.getLogger("openmeet.room.ice")
 
 STUN = [{"urls": ["stun:stun.l.google.com:19302"]}]
 CLOUDFLARE_URL = "https://rtc.live.cloudflare.com/v1/turn/keys/{key_id}/credentials/generate-ice-servers"
-TTL = 48 * 3600  # the longest Cloudflare allows; an interview server may run all day
-REFRESH_AFTER = 12 * 3600  # new credentials well before the old ones expire
+# Credentials are short-lived on purpose: TURN is billed by relayed bandwidth, so a login copied out
+# of a browser should stop working soon. Every browser gets at least TTL - REFRESH_AFTER (4 h).
+TTL = 6 * 3600
+REFRESH_AFTER = 2 * 3600
 RETRY_AFTER = 60  # after a failed fetch, wait this long before asking Cloudflare again
 
 
