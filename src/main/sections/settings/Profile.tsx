@@ -20,14 +20,14 @@ export function ProfileSection() {
         description="Stored only on this device and sent to your AI provider as part of each request."
       />
       <Banner tone="accent" title="Suggestions use only what you provide">
-        In candidate mode, suggested answers use facts from here and from the conversation. OpenMeet
+        In workplace mode, suggested answers use facts from here and from the conversation. OpenMeet
         never invents employers, projects, numbers or achievements; where a personal example is
         needed, it shows a placeholder for you to fill in.
       </Banner>
-      <Section title="Candidate mode">
+      <Section title="Workplace mode">
         <TextAreaSetting
           label="Background"
-          description="Your resume or notes in your own words: roles, projects, technologies, results you can talk about."
+          description="Notes about you and your work in your own words: role, projects, current status, results."
           value={p.background}
           maxLength={20000}
           rows={10}

@@ -108,8 +108,6 @@ export function speakerLabel(role: SpeakerRole, mode: Mode): string {
       return "You";
     case "remote":
       switch (mode) {
-        case "candidate":
-          return "Interviewer";
         case "interviewer":
           return "Candidate";
         case "workplace":

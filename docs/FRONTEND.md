@@ -156,7 +156,7 @@ States (spec §5) rendered inside one compact card (default width 380 px):
 * **Paused** — `❚❚ Paused` + Resume button.
 * **Processing** — `● Thinking…` while a request is `context_building` /
   `requesting`.
-* **Question detected / answer streaming** (candidate mode, primary slot):
+* **Question detected / answer streaming** (workplace mode, primary slot):
   ```
   QUESTION · System Design
   "How did you handle scaling the database?"

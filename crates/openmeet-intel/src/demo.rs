@@ -48,9 +48,9 @@ pub enum DemoStep {
 
 /// Interviewer-mode rate limiter scenario.
 pub const RATE_LIMITER: &str = "rate-limiter-interviewer";
-/// Candidate-mode system design scenario.
-pub const URL_SHORTENER: &str = "url-shortener-candidate";
-/// Candidate-mode scenario with a shared diagram.
+/// Workplace-mode system design scenario.
+pub const URL_SHORTENER: &str = "url-shortener-workplace";
+/// Workplace-mode scenario with a shared diagram.
 pub const ARCHITECTURE_SCREEN: &str = "architecture-screen";
 /// Interviewer-mode answer-integrity scenario.
 pub const INTEGRITY: &str = "integrity-interviewer";
@@ -62,9 +62,9 @@ pub fn scenarios() -> Vec<DemoScenario> {
     vec![
         DemoScenario {
             id: URL_SHORTENER.into(),
-            title: "System design interview (candidate)".into(),
-            mode: Mode::Candidate,
-            description: "You are interviewing for a backend role. OpenMeet detects each question and suggests a structured answer — including a URL shortener design.".into(),
+            title: "System design discussion (workplace)".into(),
+            mode: Mode::Workplace,
+            description: "A colleague walks through design questions with you. OpenMeet detects each question and suggests a structured answer — including a URL shortener design.".into(),
         },
         DemoScenario {
             id: RATE_LIMITER.into(),
@@ -86,8 +86,8 @@ pub fn scenarios() -> Vec<DemoScenario> {
         },
         DemoScenario {
             id: ARCHITECTURE_SCREEN.into(),
-            title: "Architecture on screen (candidate)".into(),
-            mode: Mode::Candidate,
+            title: "Architecture on screen (workplace)".into(),
+            mode: Mode::Workplace,
             description: "A diagram is shared on screen. OpenMeet combines what is said with what is visible to answer \"Why did you choose this architecture?\"".into(),
         },
     ]
@@ -479,7 +479,7 @@ mod tests {
                     assert!((1_000..=10_000).contains(delay_ms));
                     let candidate_speaks = match s.mode {
                         Mode::Interviewer => *speaker == SpeakerRole::Remote,
-                        Mode::Candidate | Mode::Workplace => *speaker == SpeakerRole::User,
+                        Mode::Workplace => *speaker == SpeakerRole::User,
                     };
                     if candidate_speaks && s.mode == Mode::Interviewer {
                         assert!(

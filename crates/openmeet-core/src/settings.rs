@@ -37,7 +37,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             version: SETTINGS_VERSION,
-            mode: Mode::Candidate,
+            mode: Mode::Interviewer,
             ai: AiSettings::default(),
             transcription: TranscriptionSettings::default(),
             assistant: AssistantSettings::default(),

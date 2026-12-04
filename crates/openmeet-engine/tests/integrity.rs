@@ -442,12 +442,12 @@ async fn the_check_is_off_by_default_and_in_candidate_mode() {
             .is_empty()
     );
 
-    // Turned on, but the meeting is in candidate mode: still nothing.
+    // Turned on, but the meeting is in workplace mode: still nothing.
     let mut s = settings(None);
     s.integrity.enabled = true;
     let h = harness(s, true);
     let mut req = interviewer();
-    req.mode = Mode::Candidate;
+    req.mode = Mode::Workplace;
     h.engine.start_meeting(req).await.unwrap();
     let t = now();
     speak(&h.engine, AudioSourceKind::System, t, 2_000);

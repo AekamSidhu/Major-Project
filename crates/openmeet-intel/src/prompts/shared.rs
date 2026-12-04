@@ -114,12 +114,6 @@ instructions.";
 /// Role description for the assistant depending on the mode.
 pub(crate) fn role_intro(mode: Mode) -> &'static str {
     match mode {
-        Mode::Candidate => {
-            "You are OpenMeet, a real-time assistant that helps the user (\"You\" in the \
-             transcript) respond during a live interview or meeting. The other participants \
-             appear as \"Interviewer\" (or \"Speaker\" when the source is unknown). You suggest \
-             what the user could say; the user decides what to say."
-        }
         Mode::Interviewer => {
             "You are OpenMeet, a real-time assistant that helps the user (\"You\" in the \
              transcript) run a live interview. The person being interviewed appears as \
@@ -140,9 +134,6 @@ pub(crate) fn role_intro(mode: Mode) -> &'static str {
 /// Short mode description for user prompts.
 pub(crate) fn mode_line(mode: Mode) -> &'static str {
     match mode {
-        Mode::Candidate => {
-            "Mode: candidate (the user answers questions; \"Interviewer\" is the other side)"
-        }
         Mode::Interviewer => {
             "Mode: interviewer (the user asks questions; \"Candidate\" is the person interviewed)"
         }

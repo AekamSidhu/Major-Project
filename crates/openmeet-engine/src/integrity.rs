@@ -1189,7 +1189,7 @@ mod tests {
         assert!(!run.active(&s, Mode::Interviewer), "off by default");
         s.integrity.enabled = true;
         assert!(run.active(&s, Mode::Interviewer));
-        assert!(!run.active(&s, Mode::Candidate), "interviewer mode only");
+        assert!(!run.active(&s, Mode::Workplace), "interviewer mode only");
         s.integrity.reading = false;
         assert!(!run.signal_on(&s, Mode::Interviewer, IntegritySignalName::Reading));
         assert!(run.signal_on(&s, Mode::Interviewer, IntegritySignalName::AiText));

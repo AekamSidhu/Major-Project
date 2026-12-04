@@ -1269,7 +1269,6 @@ fn sources_of(rt: &MeetingRuntime) -> Vec<AudioSourceKind> {
 
 fn default_title(mode: Mode) -> String {
     match mode {
-        Mode::Candidate => "Meeting".to_string(),
         Mode::Interviewer => "Interview".to_string(),
         Mode::Workplace => "Team meeting".to_string(),
     }

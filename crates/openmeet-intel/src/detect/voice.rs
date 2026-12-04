@@ -279,10 +279,6 @@ mod tests {
             Some(VoiceCommand::CatchUp(5))
         );
         assert_eq!(
-            parse_voice_command_in("OpenMeet, catch me up", Mode::Candidate),
-            Some(VoiceCommand::Ask("catch me up".into()))
-        );
-        assert_eq!(
             parse_voice_command_in("OpenMeet, catch me up", Mode::Interviewer),
             Some(VoiceCommand::Ask("catch me up".into()))
         );

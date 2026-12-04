@@ -817,7 +817,7 @@ mod tests {
                 "Great talking to you. I'll send over the design doc tomorrow. Can you share the slides with me? Let's schedule a follow-up next week.",
                 SpeakerRole::User,
             ),
-            Mode::Candidate,
+            Mode::Workplace,
         );
         assert_eq!(items.len(), 3);
         assert_eq!(items[0].owner.as_deref(), Some("You"));
@@ -829,7 +829,7 @@ mod tests {
         assert!(
             extract_action_items(
                 &seg("We talked about caching.", SpeakerRole::User),
-                Mode::Candidate
+                Mode::Workplace
             )
             .is_empty()
         );
@@ -838,16 +838,14 @@ mod tests {
     #[test]
     fn interview_answers_do_not_become_team_tasks() {
         // Workplace phrasing is only widened in workplace mode.
-        for mode in [Mode::Candidate, Mode::Interviewer] {
-            let items = extract_action_items(
-                &seg(
-                    "We need to handle retries there. I can add a cache in front.",
-                    SpeakerRole::Remote,
-                ),
-                mode,
-            );
-            assert!(items.is_empty(), "{mode:?}: {items:?}");
-        }
+        let items = extract_action_items(
+            &seg(
+                "We need to handle retries there. I can add a cache in front.",
+                SpeakerRole::Remote,
+            ),
+            Mode::Interviewer,
+        );
+        assert!(items.is_empty(), "{items:?}");
     }
 
     #[test]

@@ -5,7 +5,7 @@
  */
 export type UserProfile = { 
 /**
- * Candidate mode: resume / background notes in the user's own words.
+ * Workplace mode: background / status notes in the user's own words.
  */
 background: string, 
 /**

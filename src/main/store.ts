@@ -92,7 +92,7 @@ const EMPTY_LIVE: LiveState = {
   meeting: null,
   state: "idle",
   pausedReason: null,
-  mode: "candidate",
+  mode: "interviewer",
   style: "concise",
   transcript: [],
   questions: [],

@@ -41,7 +41,7 @@ fn save_meeting_inserts_then_updates_including_participants() {
     assert_eq!(db.load_meeting("m1").unwrap().meeting, m);
 
     m.title = "Renamed".into();
-    m.mode = Mode::Candidate;
+    m.mode = Mode::Workplace;
     m.state = MeetingState::Completed;
     m.ended_at = Some(NOW + HOUR);
     m.persisted = false;

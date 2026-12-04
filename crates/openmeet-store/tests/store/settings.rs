@@ -69,7 +69,7 @@ fn settings_round_trip_exactly_and_are_replaced_on_save() {
     assert_eq!(db.load_settings().unwrap(), Some(custom.clone()));
 
     let mut changed = custom;
-    changed.mode = Mode::Candidate;
+    changed.mode = Mode::Workplace;
     changed.profile.background.clear();
     db.save_settings(&changed).unwrap();
     assert_eq!(db.load_settings().unwrap(), Some(changed));

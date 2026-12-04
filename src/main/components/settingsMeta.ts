@@ -385,12 +385,6 @@ export function switchLlmProvider(current: LlmSettings, next: LlmProviderKind): 
 
 export const MODE_OPTIONS: ReadonlyArray<{ value: Mode; label: string; description: string }> = [
   {
-    value: "candidate",
-    label: "Candidate",
-    description:
-      "You are being interviewed. OpenMeet detects questions and suggests grounded answers.",
-  },
-  {
     value: "interviewer",
     label: "Interviewer",
     description:

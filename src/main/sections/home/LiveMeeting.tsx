@@ -267,10 +267,9 @@ function QuestionItem({
     <li className="om-fade-in relative px-5 py-3 transition-colors hover:bg-surface-2/60">
       <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.74rem] text-muted">
         <Badge tone="accent">{categoryLabel(q.category)}</Badge>
-        {q.requiresResponse &&
-          (mode === "candidate" || (mode === "workplace" && q.speakerRole !== "user")) && (
-            <Badge tone="warn">Needs your answer</Badge>
-          )}
+        {q.requiresResponse && mode === "workplace" && q.speakerRole !== "user" && (
+          <Badge tone="warn">Needs your answer</Badge>
+        )}
         <span>{speakerLabel(q.speakerRole, mode)}</span>
         <span className="tabular-nums">{formatOffset(segmentOffset(q.detectedAt, startedAt))}</span>
       </div>
@@ -584,9 +583,7 @@ export function LiveMeeting({ live, settings }: { live: LiveState; settings: Set
             </p>
             {questions.length === 0 ? (
               <p className="px-5 py-4 text-[0.82rem] text-muted">
-                {mode === "candidate"
-                  ? "Questions you’re asked will appear here."
-                  : "Questions detected in the conversation will appear here."}
+                Questions detected in the conversation will appear here.
               </p>
             ) : (
               <ul className="divide-y divide-border">
@@ -597,9 +594,7 @@ export function LiveMeeting({ live, settings }: { live: LiveState; settings: Set
                     mode={mode}
                     startedAt={meeting.startedAt}
                     busy={busy === "assist" || state !== "active"}
-                    onSuggest={
-                      mode === "candidate" || mode === "workplace" ? (x) => void suggest(x) : null
-                    }
+                    onSuggest={mode === "workplace" ? (x) => void suggest(x) : null}
                   />
                 ))}
               </ul>

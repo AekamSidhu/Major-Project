@@ -179,7 +179,7 @@ async fn audio_to_overlay_pipeline_with_mock_providers() {
     // mock LLM -> overlay events.
     let h = harness_with(settings(), rate_limiter_transcriber_providers);
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Workplace))
         .await
         .unwrap();
 
@@ -237,7 +237,7 @@ async fn audio_to_overlay_pipeline_with_mock_providers() {
 async fn audio_pushed_right_after_start_is_not_dropped() {
     let h = harness_with(settings(), rate_limiter_transcriber_providers);
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Workplace))
         .await
         .unwrap();
     push_question_audio(&h.engine);
@@ -356,7 +356,7 @@ async fn newer_question_cancels_stale_answer() {
     let h = harness();
     h.llm.set_first_token_latency_ms(400);
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Workplace))
         .await
         .unwrap();
     h.engine
@@ -409,7 +409,7 @@ async fn emergency_stop_halts_everything_immediately() {
     h.llm.set_first_token_latency_ms(50);
     h.llm.set_chunk_delay_ms(50);
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Workplace))
         .await
         .unwrap();
     h.engine
@@ -452,7 +452,7 @@ async fn emergency_stop_halts_everything_immediately() {
 async fn paused_meeting_does_not_auto_answer() {
     let h = harness();
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Workplace))
         .await
         .unwrap();
     h.engine.pause().unwrap();
@@ -474,7 +474,7 @@ async fn paused_meeting_does_not_auto_answer() {
 async fn provider_failure_is_reported_and_transcription_continues() {
     let h = harness();
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Workplace))
         .await
         .unwrap();
     h.llm.push_failure(openmeet_core::ProviderError::Network(
@@ -552,7 +552,7 @@ async fn stop_meeting_produces_summary_and_persists_everything() {
     let h = harness();
     let meeting = h
         .engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Workplace))
         .await
         .unwrap();
     h.engine
@@ -621,7 +621,7 @@ async fn retention_none_persists_nothing() {
     });
     let meeting = h
         .engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Workplace))
         .await
         .unwrap();
     assert!(!meeting.persisted);
@@ -656,7 +656,7 @@ async fn screen_context_is_fused_with_the_question() {
         ..Default::default()
     });
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Workplace))
         .await
         .unwrap();
     h.engine.push_screen_frame(ScreenFrame {
@@ -705,7 +705,7 @@ async fn screen_context_is_fused_with_the_question() {
 async fn answer_controls_pin_and_dismiss() {
     let h = harness();
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Workplace))
         .await
         .unwrap();
     let id = h
@@ -730,12 +730,12 @@ async fn meeting_lifecycle_rejects_invalid_transitions() {
     assert!(h.engine.pause().is_err());
     assert!(h.engine.stop_meeting().await.is_err());
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Workplace))
         .await
         .unwrap();
     assert!(
         h.engine
-            .start_meeting(start_request(Mode::Candidate))
+            .start_meeting(start_request(Mode::Workplace))
             .await
             .is_err()
     );
@@ -765,8 +765,8 @@ async fn meeting_lifecycle_rejects_invalid_transitions() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn mode_toggle_and_style_cycle() {
     let h = harness();
-    assert_eq!(h.engine.toggle_mode(), Mode::Interviewer);
-    assert_eq!(h.engine.mode(), Mode::Interviewer);
+    assert_eq!(h.engine.toggle_mode(), Mode::Workplace);
+    assert_eq!(h.engine.mode(), Mode::Workplace);
     let s0 = h.engine.style();
     assert_ne!(h.engine.cycle_style(), s0);
     assert!(h.sink.count("MODE_CHANGED") >= 1);
@@ -807,7 +807,7 @@ async fn demo_mode_runs_without_external_services() {
 async fn developer_simulation_of_ai_failure_and_latency() {
     let h = harness();
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Workplace))
         .await
         .unwrap();
     h.engine
@@ -918,7 +918,7 @@ async fn deleting_a_meeting_while_it_is_summarized_saves_nothing_more() {
 
     // The engine is ready for the next meeting.
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Workplace))
         .await
         .unwrap();
 }

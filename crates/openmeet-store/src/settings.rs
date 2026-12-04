@@ -241,7 +241,7 @@ mod tests {
         };
         let (settings, reset) = salvage_settings(&stored);
         assert_eq!(reset, 2, "mode and overlay.width are invalid");
-        assert_eq!(settings.mode, Mode::Candidate);
+        assert_eq!(settings.mode, Mode::Interviewer);
         assert_eq!(settings.version, 2);
     }
 }

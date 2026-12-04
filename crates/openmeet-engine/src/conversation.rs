@@ -452,8 +452,8 @@ impl Engine {
                     last_question: rt.questions.last(),
                 });
                 // Ambiguous detections are confirmed by the LLM (when enabled)
-                // in candidate and workplace mode.
-                let semantic_mode = matches!(mode, Mode::Candidate | Mode::Workplace);
+                // in workplace mode.
+                let semantic_mode = mode == Mode::Workplace;
                 // Final transcript received -> detection decided.
                 detection_ms = Some(received.elapsed().as_secs_f64() * 1000.0);
                 let threshold = settings.assistant.detection_threshold;
@@ -462,7 +462,7 @@ impl Engine {
                 if result.is_question {
                     let asker_is_user = role == SpeakerRole::User;
                     let accept = match mode {
-                        Mode::Candidate | Mode::Workplace => result.confidence >= threshold,
+                        Mode::Workplace => result.confidence >= threshold,
                         Mode::Interviewer if asker_is_user => result.confidence >= threshold * 0.85,
                         Mode::Interviewer => {
                             result.requires_response && result.confidence >= threshold
@@ -492,8 +492,9 @@ impl Engine {
                         // Answer tracking: the next speech of the other side
                         // answers this question.
                         let answers_question = match mode {
-                            Mode::Candidate => role != SpeakerRole::User,
-                            Mode::Workplace => role != q.speaker_role,
+                            // Whoever asked, the next speech of the other
+                            // side answers.
+                            Mode::Workplace => true,
                             Mode::Interviewer => asker_is_user || role == SpeakerRole::Unknown,
                         };
                         if answers_question && let Some(prev) = rt.open_answer_for(&q) {
@@ -517,12 +518,6 @@ impl Engine {
                             ));
                         }
                         if active
-                            && mode == Mode::Candidate
-                            && q.requires_response
-                            && settings.assistant.auto_answer
-                        {
-                            actions.push(Action::Answer(q));
-                        } else if active
                             && mode == Mode::Workplace
                             && q.requires_response
                             && q.speaker_role != SpeakerRole::User

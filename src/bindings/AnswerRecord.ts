@@ -3,6 +3,6 @@ import type { SpeakerRole } from "./SpeakerRole";
 
 /**
  * What someone said in response to a detected question (the user's own
- * answer in candidate mode, the candidate's answer in interviewer mode).
+ * answer in workplace mode, the candidate's answer in interviewer mode).
  */
 export type AnswerRecord = { id: string, meetingId: string, questionId: string | null, speakerRole: SpeakerRole, text: string, segmentIds: Array<string>, createdAt: number, };

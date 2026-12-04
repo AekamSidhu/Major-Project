@@ -50,7 +50,7 @@ impl ContextOptions {
         ContextOptions {
             include_asked: match mode {
                 Mode::Interviewer => true,
-                Mode::Candidate | Mode::Workplace => false,
+                Mode::Workplace => false,
             },
             include_claims: true,
             include_topics: true,
@@ -437,16 +437,12 @@ fn render_profile(ctx: &PromptContext, max_tokens: usize) -> Option<String> {
         return None;
     }
     let background_label = match ctx.mode {
-        Mode::Candidate => {
-            "About the user, in their own words (the only source for personal facts such as employers, projects, metrics and skills):"
-        }
         Mode::Interviewer => "The user's notes:",
         Mode::Workplace => {
             "About the user and their work, in their own words (the only source for the user's own status, projects and commitments besides the transcript):"
         }
     };
     let role_label = match ctx.mode {
-        Mode::Candidate => "Role / job description / meeting context:",
         Mode::Interviewer => "Role being interviewed for / agenda:",
         Mode::Workplace => "Team / meeting agenda:",
     };
@@ -737,7 +733,7 @@ mod tests {
 
     fn rich_ctx() -> PromptContext {
         PromptContext {
-            mode: Mode::Candidate,
+            mode: Mode::Workplace,
             profile: UserProfile {
                 background: "Backend engineer, 6 years. Built billing at Acme with Go and Kafka."
                     .into(),
@@ -806,7 +802,7 @@ mod tests {
         assert!(out.contains("Workers"), "visible text rendered");
         assert!(out.contains("Architecture diagram"), "description rendered");
         assert!(out.contains("[02:05] You: Sure, this is our pipeline."));
-        // Candidate mode does not render asked questions by default.
+        // Workplace mode does not render asked questions by default.
         assert!(!out.contains("<asked_questions>"));
         // Transcript is last (closest to the question).
         assert!(out.trim_end().ends_with("</transcript>"));

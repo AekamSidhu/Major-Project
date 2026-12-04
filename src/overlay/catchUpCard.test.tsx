@@ -43,7 +43,7 @@ describe("catch-up card", () => {
 
   it("still shows refinement chips for an ordinary answer", () => {
     const answer = catchUp({ kind: "candidate_answer", questionText: "Why Kafka?" });
-    render(<PrimaryCard p={answer} style="concise" mode="candidate" />);
+    render(<PrimaryCard p={answer} style="concise" mode="workplace" />);
     expect(screen.getByRole("group", { name: "Answer controls" })).toBeTruthy();
     expect(screen.getByText("Shorter")).toBeTruthy();
   });

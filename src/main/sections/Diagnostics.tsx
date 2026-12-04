@@ -228,7 +228,7 @@ function DevTools() {
       >
         <Field
           label="Incoming question"
-          description="Spoken by the other person; triggers detection and (in candidate mode) a suggestion."
+          description="Spoken by the other person; triggers detection and (in workplace mode) a suggestion."
         >
           <div className="flex gap-2">
             <TextInput

@@ -280,7 +280,7 @@ impl MeetingRuntime {
     pub fn asked_questions(&self) -> Vec<String> {
         let asker = match self.meeting.mode {
             Mode::Interviewer => SpeakerRole::User,
-            Mode::Candidate | Mode::Workplace => SpeakerRole::Remote,
+            Mode::Workplace => SpeakerRole::Remote,
         };
         self.questions
             .iter()
@@ -422,10 +422,10 @@ mod tests {
 
     #[test]
     fn speaker_roles_depend_on_system_audio() {
-        let r = runtime(Mode::Candidate, true);
+        let r = runtime(Mode::Workplace, true);
         assert_eq!(r.role_for(AudioSourceKind::Microphone), SpeakerRole::User);
         assert_eq!(r.role_for(AudioSourceKind::System), SpeakerRole::Remote);
-        let r = runtime(Mode::Candidate, false);
+        let r = runtime(Mode::Workplace, false);
         assert_eq!(
             r.role_for(AudioSourceKind::Microphone),
             SpeakerRole::Unknown
@@ -434,7 +434,7 @@ mod tests {
 
     #[test]
     fn segments_stay_ordered() {
-        let mut r = runtime(Mode::Candidate, true);
+        let mut r = runtime(Mode::Workplace, true);
         r.add_final(seg("b", SpeakerRole::Remote, 2000, "second"));
         r.add_final(seg("a", SpeakerRole::User, 1000, "first"));
         r.add_final(seg("c", SpeakerRole::User, 3000, "third"));
@@ -442,12 +442,12 @@ mod tests {
         assert_eq!(order, vec!["a", "b", "c"]);
         let lines = r.lines_since(1500);
         assert_eq!(lines.len(), 2);
-        assert_eq!(lines[0].speaker, "Interviewer");
+        assert_eq!(lines[0].speaker, "Others");
     }
 
     #[test]
     fn answer_tracking() {
-        let mut r = runtime(Mode::Candidate, true);
+        let mut r = runtime(Mode::Workplace, true);
         let q = DetectedQuestion {
             id: "q1".into(),
             meeting_id: "m".into(),
@@ -478,7 +478,7 @@ mod tests {
 
     #[test]
     fn suggestions_are_bounded_and_keep_pinned() {
-        let mut r = runtime(Mode::Candidate, true);
+        let mut r = runtime(Mode::Workplace, true);
         for i in 0..(MAX_SUGGESTIONS + 5) {
             r.push_suggestion(Suggestion {
                 id: format!("s{i}"),

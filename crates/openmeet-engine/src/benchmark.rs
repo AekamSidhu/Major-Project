@@ -86,7 +86,7 @@ impl Engine {
             let _ = detect(&DetectionInput {
                 segment: &segments[i],
                 recent: &segments[..i],
-                mode: Mode::Candidate,
+                mode: Mode::Workplace,
                 last_question: None,
             });
         }
@@ -176,7 +176,7 @@ impl Engine {
 
         // 5. Prompt assembly.
         let ctx = PromptContext {
-            mode: Mode::Candidate,
+            mode: Mode::Workplace,
             recent_transcript: (0..120)
                 .map(|i| TranscriptLine {
                     speaker: "Interviewer".into(),
@@ -278,7 +278,7 @@ async fn end_to_end(handle: &tokio::runtime::Handle) -> Option<(f64, f64, f64)> 
     );
     engine
         .start_meeting(StartMeetingRequest {
-            mode: Mode::Candidate,
+            mode: Mode::Workplace,
             title: Some("Benchmark".into()),
             microphone: false,
             system_audio: true,

@@ -30,12 +30,6 @@ import { ScreenSourcePicker } from "./ScreenSourcePicker";
 
 const MODES: ReadonlyArray<{ value: Mode; title: string; description: string }> = [
   {
-    value: "candidate",
-    title: "Candidate",
-    description:
-      "You’re being interviewed. OpenMeet suggests answers to the questions you’re asked.",
-  },
-  {
     value: "interviewer",
     title: "Interviewer",
     description:
@@ -525,11 +519,9 @@ export function StartMeeting({ settings }: { settings: Settings }) {
               value={form.title}
               maxLength={120}
               placeholder={
-                form.mode === "candidate"
-                  ? "e.g. Acme — system design round"
-                  : form.mode === "workplace"
-                    ? "e.g. Sprint 14 planning"
-                    : "e.g. Backend engineer — J. Doe"
+                form.mode === "workplace"
+                  ? "e.g. Sprint 14 planning"
+                  : "e.g. Backend engineer — J. Doe"
               }
               onChange={(e) => update({ title: e.target.value })}
               className="max-w-md"

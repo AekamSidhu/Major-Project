@@ -229,7 +229,6 @@ export function buildQa(record: MeetingRecord): QaView {
 export function spokenAnswerLabel(role: SpeakerRole, mode: Mode): string {
   if (role === "user") return "Your answer";
   if (role === "remote") {
-    if (mode === "candidate") return "Interviewer’s reply";
     return mode === "workplace" ? "Colleague’s reply" : "Candidate’s answer";
   }
   return "Answer";
