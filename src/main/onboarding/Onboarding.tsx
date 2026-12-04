@@ -3,7 +3,6 @@
 // skipped; nothing is captured during setup except an explicit level test.
 
 import { useState, type ReactNode } from "react";
-import type { Mode } from "@/bindings";
 import { api, errorMessage } from "@/lib/ipc";
 import {
   AudioDevicesError,
@@ -11,12 +10,10 @@ import {
   AudioSourceSettings,
   useAudioDevices,
 } from "../components/AudioDevicePicker";
-import { ChoiceCards } from "../components/fields";
 import { LlmProviderForm } from "../components/LlmProviderForm";
 import { saveSettings, settleSettings } from "../components/save";
 import {
   LLM_PROVIDERS,
-  MODE_OPTIONS,
   RETENTION_OPTIONS,
   TRANSCRIPTION_PROVIDERS,
   choiceFor,
@@ -27,12 +24,10 @@ import { ScreenSourcePicker } from "../sections/home/ScreenSourcePicker";
 import { useMain } from "../store";
 import { Banner, Button, Field, Select, ToggleField, cx } from "../ui";
 
-type StepId =
-  "welcome" | "mode" | "ai" | "transcription" | "microphone" | "screen" | "privacy" | "finish";
+type StepId = "welcome" | "ai" | "transcription" | "microphone" | "screen" | "privacy" | "finish";
 
 const STEPS: ReadonlyArray<{ id: StepId; label: string }> = [
   { id: "welcome", label: "Welcome" },
-  { id: "mode", label: "Mode" },
   { id: "ai", label: "AI provider" },
   { id: "transcription", label: "Transcription" },
   { id: "microphone", label: "Microphone" },
@@ -77,41 +72,6 @@ function Welcome() {
       <p className="mt-2 max-w-xl text-[0.8rem] text-muted">
         Each step saves as you go and none is required.
       </p>
-    </>
-  );
-}
-
-function ModeStep() {
-  const settings = useSettings();
-  const reloadSettings = useMain((s) => s.reloadSettings);
-  const [error, setError] = useState<string | null>(null);
-  const choose = (m: Mode) =>
-    void api.setMode(m).then(
-      () => {
-        setError(null);
-        return reloadSettings();
-      },
-      (e: unknown) => setError(errorMessage(e)),
-    );
-  return (
-    <>
-      <StepTitle title="How will you use OpenMeet?">
-        You can switch at any time with a hotkey or from the overlay.
-      </StepTitle>
-      {error && <Banner tone="danger">{error}</Banner>}
-      <ChoiceCards
-        label="Mode"
-        hideLabel
-        value={settings.mode}
-        options={MODE_OPTIONS}
-        onChange={choose}
-      />
-      {settings.mode === "interviewer" && (
-        <p className="mt-2 max-w-xl text-[0.8rem] text-muted">
-          Interviewer mode suggests follow-up questions and tracks topics. It does not score
-          candidates or make hiring recommendations.
-        </p>
-      )}
     </>
   );
 }
@@ -270,7 +230,6 @@ function PrivacyStep() {
 function Finish() {
   const s = useSettings();
   const rows: Array<[string, string]> = [
-    ["Mode", s.mode === "candidate" ? "Candidate" : "Interviewer"],
     ["AI provider", `${choiceFor(LLM_PROVIDERS, s.ai.llm.provider).label} · ${s.ai.llm.model}`],
     [
       "Transcription",
@@ -361,7 +320,6 @@ export function Onboarding() {
         <div className="mx-auto max-w-3xl">
           {error && <Banner tone="danger">{error}</Banner>}
           {step.id === "welcome" && <Welcome />}
-          {step.id === "mode" && <ModeStep />}
           {step.id === "ai" && <AiStep />}
           {step.id === "transcription" && <TranscriptionStep />}
           {step.id === "microphone" && <MicrophoneStep />}

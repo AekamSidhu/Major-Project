@@ -14,7 +14,6 @@ import type {
   CapturePrivacyStatus,
   Component,
   ComponentHealth,
-  DetectedQuestion,
   EngineSnapshot,
   FollowUpQuestion,
   MeetingEvent,
@@ -36,7 +35,7 @@ import { categoryLabel } from "@/lib/format";
 export const MAX_RETIRED = 64;
 export const MAX_NOTICES = 3;
 
-/** The request rendered in the primary slot (answers, Ask, refinements, clarifications). */
+/** The request rendered in the primary slot (Ask OpenMeet and its refinements). */
 export interface PrimaryRequest {
   requestId: string;
   kind: RequestKind;
@@ -102,8 +101,6 @@ export interface OverlayState {
   retired: string[];
   /** Refinement the user just asked for; attached to the matching ANSWER_STARTED. */
   pendingRefinement: { parentId: string; refinement: Refinement } | null;
-  /** Detected question (candidate mode) that has no answer yet. */
-  pendingQuestion: DetectedQuestion | null;
   /** Latest transcript line (partial or final) for the live ticker. */
   ticker: TranscriptSegment | null;
   topics: Topic[];
@@ -119,7 +116,6 @@ export interface OverlayState {
 /** Actions that originate in the overlay itself (not from the backend). */
 export type LocalAction =
   | { type: "LOCAL_REFINE_REQUESTED"; parentId: string; refinement: Refinement }
-  | { type: "LOCAL_DISMISS_QUESTION" }
   | { type: "LOCAL_NOTICE"; level: NoticeLevel; message: string }
   | { type: "LOCAL_DISMISS_NOTICE"; id: number }
   | { type: "LOCAL_PRIVACY_STATUS"; status: CapturePrivacyStatus }
@@ -132,7 +128,7 @@ export const INITIAL_STATE: OverlayState = {
   meetingTitle: null,
   meetingState: "idle",
   pausedReason: null,
-  mode: "candidate",
+  mode: "interviewer",
   style: "concise",
   processingStopped: false,
   stopReason: null,
@@ -142,7 +138,6 @@ export const INITIAL_STATE: OverlayState = {
   followups: null,
   retired: [],
   pendingRefinement: null,
-  pendingQuestion: null,
   ticker: null,
   topics: [],
   suggestedNextTopic: null,
@@ -222,8 +217,6 @@ function voiceCommandLabel(c: VoiceCommand): string {
       return "explain that";
     case "follow_up":
       return "follow-up";
-    case "answer":
-      return "answer";
     case "concise":
       return "concise";
     case "detailed":
@@ -247,15 +240,10 @@ function onAnswerStarted(
     const pr = state.pendingRefinement;
     const refinement =
       ev.kind === "refinement" && pr && ev.parentId === pr.parentId ? pr.refinement : null;
-    const clearsQuestion =
-      ev.kind === "candidate_answer" ||
-      ev.kind === "clarification" ||
-      (ev.questionId !== null && ev.questionId === state.pendingQuestion?.id);
     return {
       ...state,
       retired: retire(state.retired, state.primary?.requestId),
       pendingRefinement: refinement ? null : state.pendingRefinement,
-      pendingQuestion: clearsQuestion ? null : state.pendingQuestion,
       primary: {
         requestId: ev.requestId,
         kind: ev.kind,
@@ -419,14 +407,6 @@ export function reduceOverlay(state: OverlayState, ev: OverlayAction): OverlaySt
     }
 
     // -- conversation ----------------------------------------------------------
-    case "QUESTION_DETECTED": {
-      const q = ev.question;
-      if (state.meetingId && q.meetingId !== state.meetingId) return state;
-      if (state.mode !== "candidate" || !q.requiresResponse || !q.isQuestion) return state;
-      if (state.primary && state.primary.questionId === q.id) return state;
-      return { ...state, pendingQuestion: q };
-    }
-
     case "TRANSCRIPT_PARTIAL":
     case "TRANSCRIPT_FINAL": {
       if (state.meetingId && ev.segment.meetingId !== state.meetingId) return state;
@@ -457,7 +437,6 @@ export function reduceOverlay(state: OverlayState, ev: OverlayAction): OverlaySt
         primary: null,
         followups: null,
         pendingRefinement: null,
-        pendingQuestion: null,
         ticker: null,
         topics: [],
         suggestedNextTopic: null,
@@ -484,7 +463,6 @@ export function reduceOverlay(state: OverlayState, ev: OverlayAction): OverlaySt
           primary: null,
           followups: null,
           pendingRefinement: null,
-          pendingQuestion: null,
           ticker: null,
           topics: [],
           suggestedNextTopic: null,
@@ -503,14 +481,13 @@ export function reduceOverlay(state: OverlayState, ev: OverlayAction): OverlaySt
         pausedReason: ev.pausedReason,
         processingStopped: ev.state === "active" ? false : state.processingStopped,
         stopReason: ev.state === "active" ? null : state.stopReason,
-        pendingQuestion: ended || ev.mode === "interviewer" ? null : state.pendingQuestion,
         ticker: ended ? null : state.ticker,
         levels: ev.state === "active" ? state.levels : {},
       };
     }
 
     case "MEETING_STOPPED":
-      return { ...state, demoRunning: false, pendingQuestion: null, ticker: null, levels: {} };
+      return { ...state, demoRunning: false, ticker: null, levels: {} };
 
     case "PROCESSING_STOPPED":
       return {
@@ -518,7 +495,6 @@ export function reduceOverlay(state: OverlayState, ev: OverlayAction): OverlaySt
         processingStopped: true,
         stopReason: ev.reason,
         demoRunning: false,
-        pendingQuestion: null,
         ticker: null,
         levels: {},
       };
@@ -534,11 +510,7 @@ export function reduceOverlay(state: OverlayState, ev: OverlayAction): OverlaySt
 
     // -- settings-ish ------------------------------------------------------------
     case "MODE_CHANGED":
-      return {
-        ...state,
-        mode: ev.mode,
-        pendingQuestion: ev.mode === "interviewer" ? null : state.pendingQuestion,
-      };
+      return state.mode === ev.mode ? state : { ...state, mode: ev.mode };
 
     case "STYLE_CHANGED":
       return state.style === ev.style ? state : { ...state, style: ev.style };
@@ -587,10 +559,8 @@ export function reduceOverlay(state: OverlayState, ev: OverlayAction): OverlaySt
         pendingRefinement: { parentId: ev.parentId, refinement: ev.refinement },
       };
 
-    case "LOCAL_DISMISS_QUESTION":
-      return state.pendingQuestion ? { ...state, pendingQuestion: null } : state;
-
     // Not rendered by the overlay.
+    case "QUESTION_DETECTED":
     case "SCREEN_UPDATED":
     case "CLAIMS_EXTRACTED":
     case "ACTION_ITEMS_UPDATED":
@@ -675,7 +645,6 @@ export function hydrateFromSnapshot(prev: OverlayState, s: EngineSnapshot): Over
     primary,
     followups,
     pendingRefinement: null,
-    pendingQuestion: null,
     ticker: live && last ? last : null,
     topics: s.topics,
     suggestedNextTopic: s.suggestedNextTopic,
@@ -769,12 +738,9 @@ export function hudLabel(s: OverlayState): string {
   const p = s.primary;
   if (p && p.state === "failed") return "Answer failed";
   if (status.kind === "thinking") return status.label;
-  const category = p?.category ?? s.pendingQuestion?.category ?? null;
+  const category = p?.category ?? null;
   const suffix = category ? ` · ${categoryLabel(category)}` : "";
-  if (s.pendingQuestion && (!p || !isRunning(p.state))) return `Q detected${suffix}`;
-  if (p && p.state === "streaming") {
-    return p.kind === "candidate_answer" ? `Q detected${suffix}` : "Answering…";
-  }
+  if (p && p.state === "streaming") return "Answering…";
   if (s.mode === "interviewer" && s.followups && s.followups.questions.length > 0) {
     const n = s.followups.questions.length;
     return `${n} follow-up${n === 1 ? "" : "s"}`;
@@ -784,33 +750,22 @@ export function hudLabel(s: OverlayState): string {
 }
 
 export type RetryPlan =
-  | { kind: "refine"; requestId: string; refinement: Refinement }
-  | { kind: "answer"; question: string | null }
-  | { kind: "ask"; prompt: string }
-  | { kind: "clarify" };
+  { kind: "refine"; requestId: string; refinement: Refinement } | { kind: "ask"; prompt: string };
 
 /** What "Retry" re-runs for a failed / cancelled primary request. */
 export function retryPlan(p: PrimaryRequest): RetryPlan {
-  switch (p.kind) {
-    case "ask_ai":
-      return p.questionText?.trim()
-        ? { kind: "ask", prompt: p.questionText }
-        : { kind: "refine", requestId: p.requestId, refinement: "regenerate" };
-    case "clarification":
-      return { kind: "clarify" };
-    case "refinement":
-      return p.parentId
-        ? { kind: "refine", requestId: p.parentId, refinement: p.refinement ?? "regenerate" }
-        : { kind: "answer", question: p.questionText };
-    default:
-      return { kind: "answer", question: p.questionText };
+  if (p.kind === "refinement" && p.parentId) {
+    return { kind: "refine", requestId: p.parentId, refinement: p.refinement ?? "regenerate" };
   }
+  return p.questionText?.trim()
+    ? { kind: "ask", prompt: p.questionText }
+    : { kind: "refine", requestId: p.requestId, refinement: "regenerate" };
 }
 
 /** Speaker label for the ticker. */
-export function speakerLabel(role: SpeakerRole, mode: Mode): string {
+export function speakerLabel(role: SpeakerRole): string {
   if (role === "user") return "You";
-  if (role === "remote") return mode === "candidate" ? "Interviewer" : "Candidate";
+  if (role === "remote") return "Candidate";
   return "Speaker";
 }
 
@@ -908,9 +863,7 @@ export function suggestionTitle(s: Suggestion): string {
       return "Ask OpenMeet";
     case "followups":
       return "Follow-up questions";
-    case "clarification":
-      return "Clarifying questions";
     default:
-      return "Suggested answer";
+      return "Refined answer";
   }
 }

@@ -102,8 +102,8 @@ flowchart TB
    Paused → Stopping → Summarizing → Completed`) and for every AI request
    (`Created → ContextBuilding → Requesting → Streaming → Complete | Failed |
    Cancelled`), validated on every transition.
-6. **Streaming everywhere.** LLM responses stream token by token; candidate
-   answers use a line-oriented `[[SECTION]]` format and interviewer follow-ups
+6. **Streaming everywhere.** LLM responses stream token by token; Ask
+   OpenMeet responses use a line-oriented `[[SECTION]]` format and follow-ups
    use NDJSON so the overlay renders progressively.
 7. **Batch recognizer + VAD = streaming transcription.** Utterance-level
    recognizers (OpenAI `/audio/transcriptions`, faster-whisper) are wrapped by
@@ -223,7 +223,7 @@ models are never mixed.
 
 ### Request orchestration (spec §55, §56)
 
-* UI **slots**: `Primary` (answers, Ask, refinements, clarifications) and
+* UI **slots**: `Primary` (Ask OpenMeet and its refinements) and
   `Followups`; starting a request in a slot cancels the previous one.
 * Every streamed event is emitted only if its request is still the current one
   for its slot, and that check happens under the same lock as the slot switch —
@@ -235,21 +235,21 @@ models are never mixed.
 * Background requests (compression, classification, topic analysis, screen
   analysis, summary) never block the UI slots.
 
-### Candidate and interviewer flows
+### Interviewer flow
 
-* **Candidate**: question detected (remote speaker, requires response,
-  confidence ≥ threshold) → automatic suggested answer in the selected style
-  (Concise, Detailed, Technical, Simple, STAR, Example-driven, Step-by-step);
-  controls: Regenerate, Shorter, Longer, More technical, Simplify, Give
-  example, Show reasoning (a short user-facing rationale — never hidden
-  chain-of-thought), Copy, Pin, Dismiss. The prompt forbids inventing personal
-  history and requires marking inference vs. framing; insufficient context →
-  explicit caveat.
-* **Interviewer**: candidate turn ends → NDJSON follow-ups grounded in the
+OpenMeet has one mode, Interviewer. (`Mode` stays an enum so another mode can
+be added without changing stored data; the earlier Candidate mode, which
+suggested answers to the person being interviewed, was removed.)
+
+* **Follow-ups**: candidate turn ends → NDJSON follow-ups grounded in the
   candidate's words, each with category, priority, trigger statement and a
   short reason; semantic duplicate filtering against asked questions and
   earlier suggestions (lexical paraphrase similarity + embedding cosine);
   claims, gaps and topics captured along the way. Never evaluative.
+* **Ask OpenMeet**: a typed or spoken request answered with the meeting and
+  screen context, in the selected style; controls: Regenerate, Shorter,
+  Longer, More technical, Simplify, Give example, Show reasoning (a short
+  user-facing rationale — never hidden chain-of-thought), Copy, Pin, Dismiss.
 
 ### Screen pipeline (spec §13, §26–§30)
 

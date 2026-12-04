@@ -2,7 +2,7 @@
 // a browser with a mocked Tauri backend serving demo data. Used by
 // capture.mjs to produce docs/screenshots/*.png.
 //
-//   ?scene=overlay-candidate | overlay-interviewer | main-live | main-privacy
+//   ?scene=overlay-interviewer | main-live | main-privacy
 //          | main-home | main-history | main-ai | main-appearance (previews only)
 
 import { StrictMode } from "react";
@@ -17,14 +17,12 @@ import { useOverlay } from "@/overlay/store";
 import {
   DATA_FLOW_LOCAL,
   MEETINGS,
-  candidateSnapshot,
   interviewerSnapshot,
   settings,
 } from "./fixtures";
 
-const scene = new URLSearchParams(location.search).get("scene") ?? "overlay-candidate";
+const scene = new URLSearchParams(location.search).get("scene") ?? "overlay-interviewer";
 const overlay = scene.startsWith("overlay");
-const interviewer = scene === "overlay-interviewer" || scene === "main-live";
 // Scenes that show the main window between meetings get an idle engine.
 const SECTION_SCENES: Record<
   string,
@@ -37,7 +35,7 @@ const SECTION_SCENES: Record<
   "main-appearance": "settings/appearance",
 };
 const idle = scene in SECTION_SCENES && scene !== "main-privacy";
-const liveSnapshot: EngineSnapshot = interviewer ? interviewerSnapshot() : candidateSnapshot();
+const liveSnapshot: EngineSnapshot = interviewerSnapshot();
 const snapshot: EngineSnapshot = idle
   ? {
       ...liveSnapshot,
@@ -49,11 +47,7 @@ const snapshot: EngineSnapshot = idle
       active: null,
     }
   : liveSnapshot;
-// Tall enough that the candidate answer's controls are in the picture.
-const appSettings = settings(
-  interviewer ? "interviewer" : "candidate",
-  scene === "overlay-candidate" ? 760 : 560,
-);
+const appSettings = settings();
 
 mockWindows(overlay ? "overlay" : "main");
 mockIPC(

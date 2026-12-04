@@ -236,15 +236,7 @@ impl Engine {
     pub fn simulate(&self, action: SimulationAction) -> Result<(), CoreError> {
         match action {
             SimulationAction::Transcript { speaker, text } => self.inject_final(speaker, text),
-            SimulationAction::Question { text } => self.inject_final(SpeakerRole::Remote, text),
             SimulationAction::CandidateAnswer { text } => {
-                if self.mode() != Mode::Interviewer {
-                    self.notice(
-                        NoticeLevel::Info,
-                        "Candidate answers trigger follow-ups in interviewer mode.",
-                        None,
-                    );
-                }
                 self.inject_final(SpeakerRole::Remote, text)
             }
             SimulationAction::ScreenChange {

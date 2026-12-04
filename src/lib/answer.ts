@@ -1,9 +1,9 @@
 // Progressive parser for the streamed [[SECTION]] answer format produced by
-// the candidate-answer / ask / refine / clarification prompts (see
+// the Ask OpenMeet and refinement prompts (see
 // docs/INTERNALS.md). Works on partial text: call it on every delta.
 
 export type SectionKey =
-  "structure" | "answer" | "keyPoints" | "example" | "followUp" | "basis" | "caveat" | "clarify";
+  "structure" | "answer" | "keyPoints" | "example" | "followUp" | "basis" | "caveat";
 
 export interface ParsedAnswer {
   structure: string[];
@@ -13,7 +13,6 @@ export interface ParsedAnswer {
   followUp: string;
   basis: string;
   caveat: string;
-  clarify: string[];
   /** Section currently being streamed (last marker seen). */
   current: SectionKey | null;
   /** Text before any marker (models occasionally omit markers). */
@@ -30,7 +29,6 @@ const MARKERS: Record<string, SectionKey> = {
   FOLLOWUP: "followUp",
   BASIS: "basis",
   CAVEAT: "caveat",
-  CLARIFY: "clarify",
 };
 
 const MARKER_RE = /^\s*\[\[\s*([A-Z_ ]+?)\s*\]\]\s*(.*)$/;
@@ -61,7 +59,6 @@ export function emptyAnswer(): ParsedAnswer {
     followUp: "",
     basis: "",
     caveat: "",
-    clarify: [],
     current: null,
     preamble: "",
   };
@@ -101,7 +98,6 @@ export function parseAnswer(text: string): ParsedAnswer {
   result.caveat = join("caveat");
   result.structure = listItems(buckets.get("structure") ?? []);
   result.keyPoints = listItems(buckets.get("keyPoints") ?? []);
-  result.clarify = listItems(buckets.get("clarify") ?? []);
   // Unmarked output: treat it as the answer.
   if (!result.answer && result.preamble && result.current === null) {
     result.answer = result.preamble;
@@ -117,7 +113,6 @@ export function answerToPlainText(a: ParsedAnswer): string {
   if (a.answer) parts.push(a.answer);
   if (a.keyPoints.length) parts.push(a.keyPoints.map((p) => `• ${p}`).join("\n"));
   if (a.example) parts.push(`Example: ${a.example}`);
-  if (a.clarify.length) parts.push(a.clarify.map((p) => `• ${p}`).join("\n"));
   if (a.followUp) parts.push(`You could ask: ${a.followUp}`);
   if (a.caveat) parts.push(a.caveat);
   return parts.join("\n\n");

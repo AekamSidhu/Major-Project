@@ -38,7 +38,7 @@ fn customized() -> Settings {
         .bindings
         .insert(ShortcutAction::AskAi, "CommandOrControl+Alt+K".into());
     s.general.onboarding_complete = true;
-    s.profile.background = secret("Staff engineer, Größe 日本語 🚀");
+    s.profile.custom_instructions = secret("Staff engineer, Größe 日本語 🚀");
     s.profile.planned_topics = "- Architecture\n- Testing".into();
     s
 }
@@ -69,8 +69,7 @@ fn settings_round_trip_exactly_and_are_replaced_on_save() {
     assert_eq!(db.load_settings().unwrap(), Some(custom.clone()));
 
     let mut changed = custom;
-    changed.mode = Mode::Candidate;
-    changed.profile.background.clear();
+    changed.profile.custom_instructions.clear();
     db.save_settings(&changed).unwrap();
     assert_eq!(db.load_settings().unwrap(), Some(changed));
 }
@@ -156,7 +155,7 @@ fn incompatible_fields_are_reset_without_losing_the_rest() {
             "privacy": { "retention": "until_the_heat_death", "localOnly": true },
             "overlay": { "width": "wide", "fontSize": 18 },
             "audio": 7,
-            "profile": { "background": "kept", "roleContext": ["not", "a", "string"] },
+            "profile": { "customInstructions": "kept", "roleContext": ["not", "a", "string"] },
             "someFutureSection": { "enabled": true }
         }"#,
     );
@@ -168,6 +167,6 @@ fn incompatible_fields_are_reset_without_losing_the_rest() {
     assert_eq!(loaded.overlay.width, defaults.overlay.width);
     assert_eq!(loaded.overlay.font_size, 18);
     assert_eq!(loaded.audio, defaults.audio);
-    assert_eq!(loaded.profile.background, "kept");
+    assert_eq!(loaded.profile.custom_instructions, "kept");
     assert_eq!(loaded.profile.role_context, defaults.profile.role_context);
 }

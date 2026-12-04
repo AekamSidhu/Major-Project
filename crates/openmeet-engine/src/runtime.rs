@@ -273,7 +273,6 @@ impl MeetingRuntime {
     pub fn asked_questions(&self) -> Vec<String> {
         let asker = match self.meeting.mode {
             Mode::Interviewer => SpeakerRole::User,
-            Mode::Candidate => SpeakerRole::Remote,
         };
         self.questions
             .iter()
@@ -415,10 +414,10 @@ mod tests {
 
     #[test]
     fn speaker_roles_depend_on_system_audio() {
-        let r = runtime(Mode::Candidate, true);
+        let r = runtime(Mode::Interviewer, true);
         assert_eq!(r.role_for(AudioSourceKind::Microphone), SpeakerRole::User);
         assert_eq!(r.role_for(AudioSourceKind::System), SpeakerRole::Remote);
-        let r = runtime(Mode::Candidate, false);
+        let r = runtime(Mode::Interviewer, false);
         assert_eq!(
             r.role_for(AudioSourceKind::Microphone),
             SpeakerRole::Unknown
@@ -427,7 +426,7 @@ mod tests {
 
     #[test]
     fn segments_stay_ordered() {
-        let mut r = runtime(Mode::Candidate, true);
+        let mut r = runtime(Mode::Interviewer, true);
         r.add_final(seg("b", SpeakerRole::Remote, 2000, "second"));
         r.add_final(seg("a", SpeakerRole::User, 1000, "first"));
         r.add_final(seg("c", SpeakerRole::User, 3000, "third"));
@@ -435,12 +434,12 @@ mod tests {
         assert_eq!(order, vec!["a", "b", "c"]);
         let lines = r.lines_since(1500);
         assert_eq!(lines.len(), 2);
-        assert_eq!(lines[0].speaker, "Interviewer");
+        assert_eq!(lines[0].speaker, "Candidate");
     }
 
     #[test]
     fn answer_tracking() {
-        let mut r = runtime(Mode::Candidate, true);
+        let mut r = runtime(Mode::Interviewer, true);
         let q = DetectedQuestion {
             id: "q1".into(),
             meeting_id: "m".into(),
@@ -451,15 +450,15 @@ mod tests {
             parts: vec![],
             category: QuestionCategory::Technical,
             speaker_id: None,
-            speaker_role: SpeakerRole::Remote,
-            requires_response: true,
+            speaker_role: SpeakerRole::User,
+            requires_response: false,
             method: DetectionMethod::Heuristic,
             supersedes: None,
             detected_at: now_ms(),
         };
         assert!(r.open_answer_for(&q).is_none());
-        r.extend_answer(&seg("x", SpeakerRole::Remote, 1, "ignored, wrong speaker"));
-        r.extend_answer(&seg("y", SpeakerRole::User, 2, "We sharded the database."));
+        r.extend_answer(&seg("x", SpeakerRole::User, 1, "ignored, wrong speaker"));
+        r.extend_answer(&seg("y", SpeakerRole::Remote, 2, "We sharded the database."));
         let closed = r.close_answer().unwrap();
         assert_eq!(closed.text, "We sharded the database.");
         assert_eq!(closed.question_id.as_deref(), Some("q1"));
@@ -471,12 +470,12 @@ mod tests {
 
     #[test]
     fn suggestions_are_bounded_and_keep_pinned() {
-        let mut r = runtime(Mode::Candidate, true);
+        let mut r = runtime(Mode::Interviewer, true);
         for i in 0..(MAX_SUGGESTIONS + 5) {
             r.push_suggestion(Suggestion {
                 id: format!("s{i}"),
                 meeting_id: Some("m".into()),
-                kind: SuggestionKind::Answer,
+                kind: SuggestionKind::Ask,
                 question_id: None,
                 question_text: None,
                 category: None,

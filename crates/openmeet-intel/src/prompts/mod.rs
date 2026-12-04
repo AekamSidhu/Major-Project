@@ -19,14 +19,12 @@
 use openmeet_core::types::{Claim, Mode, ScreenObservation, Topic, UserProfile};
 
 pub mod ask;
-pub mod candidate_answer;
-pub mod candidate_clarification;
 pub mod context_compression;
 pub mod interviewer_followup;
 pub mod meeting_summary;
-pub mod question_detection;
 pub mod refine;
 pub mod screen_analysis;
+pub mod sections;
 pub mod topic_analysis;
 
 mod context;

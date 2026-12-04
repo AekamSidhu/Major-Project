@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use openmeet_core::events::NoticeLevel;
-use openmeet_core::types::Mode;
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
@@ -22,9 +21,6 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let resume = MenuItemBuilder::with_id("resume", "Resume").build(app)?;
     let show_overlay = MenuItemBuilder::with_id("show_overlay", "Show Overlay").build(app)?;
     let hide_overlay = MenuItemBuilder::with_id("hide_overlay", "Hide Overlay").build(app)?;
-    let candidate = MenuItemBuilder::with_id("mode_candidate", "Candidate Mode").build(app)?;
-    let interviewer =
-        MenuItemBuilder::with_id("mode_interviewer", "Interviewer Mode").build(app)?;
     let settings = MenuItemBuilder::with_id("settings", "Settings…").build(app)?;
     let end = MenuItemBuilder::with_id("end", "End Meeting").build(app)?;
     let stop =
@@ -35,8 +31,6 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .items(&[&start, &pause, &resume])
         .item(&PredefinedMenuItem::separator(app)?)
         .items(&[&show_overlay, &hide_overlay])
-        .item(&PredefinedMenuItem::separator(app)?)
-        .items(&[&candidate, &interviewer])
         .item(&PredefinedMenuItem::separator(app)?)
         .items(&[&settings, &end, &stop])
         .item(&PredefinedMenuItem::separator(app)?)
@@ -100,15 +94,6 @@ fn handle_menu(app: &AppHandle, id: &str) {
             "hide_overlay" => {
                 state.overlay.hide();
                 Ok(())
-            }
-            "mode_candidate" | "mode_interviewer" => {
-                let mode = if id == "mode_candidate" {
-                    Mode::Candidate
-                } else {
-                    Mode::Interviewer
-                };
-                state.engine.set_mode(mode);
-                state.modify_settings(|s| s.mode = mode).await.map(|_| ())
             }
             "settings" => {
                 windows::show_main(&state.app, Some("settings/ai"));

@@ -46,7 +46,6 @@ pub async fn simulate(state: AppStateRef<'_>, action: SimulationAction) -> CmdRe
     require_dev(&state)?;
     let too_long = match &action {
         SimulationAction::Transcript { text, .. }
-        | SimulationAction::Question { text }
         | SimulationAction::CandidateAnswer { text }
         | SimulationAction::AiResponse { text } => text.chars().count() > 8000,
         SimulationAction::ScreenChange {

@@ -16,7 +16,7 @@ fn list_meetings_is_newest_first_with_counts() {
     let mut empty = meeting("empty", NOW + HOUR);
     empty.state = MeetingState::Completed;
     empty.ended_at = Some(NOW + 2 * HOUR);
-    empty.mode = Mode::Candidate;
+    empty.mode = Mode::Interviewer;
     db.save_meeting(&empty).unwrap();
     db.save_meeting(&meeting("oldest", NOW - DAY)).unwrap();
     for i in 0..3 {
@@ -31,7 +31,7 @@ fn list_meetings_is_newest_first_with_counts() {
             MeetingListItem {
                 id: "empty".into(),
                 title: empty.title.clone(),
-                mode: Mode::Candidate,
+                mode: Mode::Interviewer,
                 state: MeetingState::Completed,
                 started_at: NOW + HOUR,
                 ended_at: Some(NOW + 2 * HOUR),
@@ -152,7 +152,7 @@ fn delete_all_meeting_data_keeps_settings_and_privacy_rules() {
     populate(&db, "m1", NOW);
     populate(&db, "m2", NOW + HOUR);
     let mut settings = Settings::default();
-    settings.profile.background = secret("Ten years of backend work");
+    settings.profile.custom_instructions = secret("Ten years of backend work");
     db.save_settings(&settings).unwrap();
     let rule = privacy_rule("r1", PrivacyRuleType::Application, "1Password", NOW);
     db.add_privacy_rule(&rule).unwrap();

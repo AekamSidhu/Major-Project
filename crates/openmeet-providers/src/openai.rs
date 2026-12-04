@@ -1393,7 +1393,7 @@ mod tests {
     }
 
     fn request(latency: bool) -> LlmRequest {
-        let mut r = LlmRequest::new(RequestKind::CandidateAnswer, "sys", "hello");
+        let mut r = LlmRequest::new(RequestKind::AskAi, "sys", "hello");
         r.temperature = Some(0.3);
         r.max_output_tokens = 1000;
         r.latency_sensitive = latency;

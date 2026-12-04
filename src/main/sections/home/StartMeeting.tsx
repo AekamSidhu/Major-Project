@@ -2,13 +2,7 @@
 // (mode → audio → optional screen → privacy check → meeting app → start).
 
 import { useId, useMemo, useState, type ReactNode } from "react";
-import type {
-  AudioDevices,
-  CapturePrivacyStatus,
-  MeetingAppInfo,
-  Mode,
-  Settings,
-} from "@/bindings";
+import type { AudioDevices, CapturePrivacyStatus, MeetingAppInfo, Settings } from "@/bindings";
 import { api, errorMessage } from "@/lib/ipc";
 import { useMain } from "@/main/store";
 import { Badge, Banner, Button, PageHeader, Spinner, TextInput, Toggle, cx } from "@/main/ui";
@@ -27,21 +21,6 @@ import {
 import { useAsyncData, useMeetingEvents } from "./hooks";
 import { Icon, type IconName } from "./icons";
 import { ScreenSourcePicker } from "./ScreenSourcePicker";
-
-const MODES: ReadonlyArray<{ value: Mode; title: string; description: string }> = [
-  {
-    value: "candidate",
-    title: "Candidate",
-    description:
-      "You’re being interviewed. OpenMeet suggests answers to the questions you’re asked.",
-  },
-  {
-    value: "interviewer",
-    title: "Interviewer",
-    description:
-      "You’re interviewing. OpenMeet suggests follow-up questions grounded in what the candidate said.",
-  },
-];
 
 function Step({
   n,
@@ -110,44 +89,6 @@ function SourceRow({
         {note}
       </div>
       <div className="shrink-0 pt-1">{control}</div>
-    </div>
-  );
-}
-
-function ModePicker({ value, onChange }: { value: Mode; onChange: (m: Mode) => void }) {
-  const name = useId();
-  return (
-    <div role="radiogroup" aria-label="Meeting mode" className="grid gap-2 sm:grid-cols-2">
-      {MODES.map((m) => {
-        const checked = value === m.value;
-        return (
-          <label
-            key={m.value}
-            className={cx(
-              "relative flex cursor-pointer gap-3 rounded-[10px] border px-4 py-3.5 transition-all duration-150",
-              "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent",
-              checked
-                ? "border-accent bg-accent-soft"
-                : "border-border bg-surface hover:border-border-strong",
-            )}
-          >
-            <input
-              type="radio"
-              name={name}
-              value={m.value}
-              checked={checked}
-              onChange={() => onChange(m.value)}
-              className="mt-1 size-3.5 shrink-0 accent-[var(--om-accent)]"
-            />
-            <span className="min-w-0">
-              <span className="block text-[0.92rem] font-semibold text-fg">{m.title}</span>
-              <span className="mt-0.5 block text-[0.8rem] leading-snug text-muted">
-                {m.description}
-              </span>
-            </span>
-          </label>
-        );
-      })}
     </div>
   );
 }
@@ -508,9 +449,12 @@ export function StartMeeting({ settings }: { settings: Settings }) {
         }}
         className="om-card om-rise mb-6 divide-y divide-border overflow-hidden"
       >
-        <Step n={1} title="Mode" description="Which side of the conversation OpenMeet assists.">
-          <ModePicker value={form.mode} onChange={(mode) => update({ mode })} />
-          <div className="mt-3">
+        <Step
+          n={1}
+          title="Interview"
+          description="You’re interviewing. OpenMeet suggests follow-up questions grounded in what the candidate said."
+        >
+          <div>
             <label htmlFor={titleId} className="mb-1 block text-[0.8rem] font-medium text-fg-soft">
               Title <span className="font-normal text-muted">(optional)</span>
             </label>
@@ -518,11 +462,7 @@ export function StartMeeting({ settings }: { settings: Settings }) {
               id={titleId}
               value={form.title}
               maxLength={120}
-              placeholder={
-                form.mode === "candidate"
-                  ? "e.g. Acme — system design round"
-                  : "e.g. Backend engineer — J. Doe"
-              }
+              placeholder="e.g. Backend engineer — J. Doe"
               onChange={(e) => update({ title: e.target.value })}
               className="max-w-md"
             />

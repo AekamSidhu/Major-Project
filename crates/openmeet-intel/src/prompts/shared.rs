@@ -4,7 +4,7 @@
 use std::sync::LazyLock;
 
 use openmeet_core::types::{
-    AnswerStyle, ClaimKind, Mode, QuestionCategory, ResponseLength, TopicStatus,
+    AnswerStyle, ClaimKind, Mode, QuestionCategory, TopicStatus,
 };
 use regex::Regex;
 
@@ -89,7 +89,7 @@ above\"), ground the answer in <screen> and use names exactly as they appear the
 7. No hidden reasoning — do not output scratch work, analysis of these instructions or step-by-step \
 deliberation. Output only the sections described below.";
 
-/// Section format for candidate answers and refinements.
+/// Section format for refined Ask OpenMeet responses.
 pub(crate) const ANSWER_FORMAT: &str = "\
 Output format — plain text. Each section starts with its marker alone on its own line, in this \
 order; leave out optional sections you do not need:
@@ -111,12 +111,6 @@ instructions.";
 /// Role description for the assistant depending on the mode.
 pub(crate) fn role_intro(mode: Mode) -> &'static str {
     match mode {
-        Mode::Candidate => {
-            "You are OpenMeet, a real-time assistant that helps the user (\"You\" in the \
-             transcript) respond during a live interview or meeting. The other participants \
-             appear as \"Interviewer\" (or \"Speaker\" when the source is unknown). You suggest \
-             what the user could say; the user decides what to say."
-        }
         Mode::Interviewer => {
             "You are OpenMeet, a real-time assistant that helps the user (\"You\" in the \
              transcript) run a live interview. The person being interviewed appears as \
@@ -129,9 +123,6 @@ pub(crate) fn role_intro(mode: Mode) -> &'static str {
 /// Short mode description for user prompts.
 pub(crate) fn mode_line(mode: Mode) -> &'static str {
     match mode {
-        Mode::Candidate => {
-            "Mode: candidate (the user answers questions; \"Interviewer\" is the other side)"
-        }
         Mode::Interviewer => {
             "Mode: interviewer (the user asks questions; \"Candidate\" is the person interviewed)"
         }
@@ -183,90 +174,6 @@ pub(crate) fn style_instruction(style: AnswerStyle) -> &'static str {
     }
 }
 
-/// Distinct instructions for each response length.
-pub(crate) fn length_instruction(length: ResponseLength) -> &'static str {
-    match length {
-        ResponseLength::Short => {
-            "Length: short. [[ANSWER]] at most about 60 words (two to three sentences); \
-             [[KEY_POINTS]] has 2–3 bullets; leave out optional sections except [[CAVEAT]] when \
-             it is needed."
-        }
-        ResponseLength::Medium => {
-            "Length: medium. [[ANSWER]] about 80–150 words; [[KEY_POINTS]] has 3–4 bullets; use \
-             optional sections only when they add something."
-        }
-        ResponseLength::Long => {
-            "Length: long. [[ANSWER]] about 180–300 words, still spoken and well paced; \
-             [[KEY_POINTS]] has 4–5 bullets; include [[EXAMPLE]] and [[FOLLOW_UP]] when useful."
-        }
-    }
-}
-
-/// Category-specific guidance for candidate answers.
-pub(crate) fn category_instruction(category: QuestionCategory) -> &'static str {
-    match category {
-        QuestionCategory::SystemDesign => {
-            "This is a system design question. Include [[STRUCTURE]] with the usual flow: \
-             requirements and scale assumptions, API, data model, high-level components, \
-             scaling, reliability and failure handling, trade-offs. State assumptions explicitly \
-             as assumptions the user can confirm with the interviewer."
-        }
-        QuestionCategory::Coding => {
-            "This is a coding question. Explain the approach before any code, give time and \
-             space complexity, and mention edge cases. If code helps, keep it short and put it \
-             in [[EXAMPLE]]."
-        }
-        QuestionCategory::Behavioral => {
-            "This is a behavioral question. Use a specific past situation only if one exists in \
-             <profile> or the transcript; otherwise provide a fill-in structure with bracketed \
-             placeholders and the caveat. Follow a Situation–Task–Action–Result flow even when \
-             another style is selected, and keep the focus on what the user personally did."
-        }
-        QuestionCategory::Experience => {
-            "This is a question about the user's experience. Answer only with experience present \
-             in <profile> or the transcript. If nothing matches, suggest what the user could \
-             truthfully highlight instead (related skills from the profile) and add the caveat. \
-             Never claim experience the context does not show."
-        }
-        QuestionCategory::Tradeoff => {
-            "This is a trade-off question. Name the options, the criteria that matter, when each \
-             option wins, and a clear recommendation together with its main downside."
-        }
-        QuestionCategory::Architecture => {
-            "This is an architecture question. Describe the components and the data flow, why \
-             this shape fits the requirements, and the main risks or bottlenecks."
-        }
-        QuestionCategory::Clarification => {
-            "The other side is asking for clarification. Restate the relevant point more \
-             clearly and more briefly than before; do not add unrelated material."
-        }
-        QuestionCategory::FollowUp => {
-            "This is a follow-up question. Connect directly to the previous answer in the \
-             transcript, do not repeat it, and add the specific detail being asked for."
-        }
-        QuestionCategory::Leadership => {
-            "This is a leadership question. Focus on how decisions were made, how people were \
-             aligned and supported, and the outcome — personal specifics only from the context; \
-             otherwise placeholders and the caveat."
-        }
-        QuestionCategory::Product => {
-            "This is a product question. Focus on the users, the problem, how success is \
-             measured and how to prioritize."
-        }
-        QuestionCategory::Culture => {
-            "This is a culture or motivation question. Be genuine and specific, draw on the \
-             profile where possible, and avoid clichés."
-        }
-        QuestionCategory::Technical => {
-            "This is a technical question. Give a correct, practical explanation and mention the \
-             most important caveat or trade-off."
-        }
-        QuestionCategory::General => {
-            "Answer the question directly and naturally, using the conversation for context."
-        }
-    }
-}
-
 /// Machine-readable style name (matches the serde representation).
 pub(crate) fn style_slug(style: AnswerStyle) -> &'static str {
     match style {
@@ -277,15 +184,6 @@ pub(crate) fn style_slug(style: AnswerStyle) -> &'static str {
         AnswerStyle::Star => "star",
         AnswerStyle::ExampleDriven => "example_driven",
         AnswerStyle::StepByStep => "step_by_step",
-    }
-}
-
-/// Machine-readable response length name.
-pub(crate) fn length_slug(length: ResponseLength) -> &'static str {
-    match length {
-        ResponseLength::Short => "short",
-        ResponseLength::Medium => "medium",
-        ResponseLength::Long => "long",
     }
 }
 

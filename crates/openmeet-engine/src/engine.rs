@@ -10,7 +10,7 @@ use openmeet_core::CoreError;
 use openmeet_core::audio::AudioFrame;
 use openmeet_core::events::{EventSink, MeetingEvent, NoticeLevel};
 use openmeet_core::ids::{Id, now_ms};
-use openmeet_core::ipc::{EngineSnapshot, GenerateAnswerRequest, StartMeetingRequest};
+use openmeet_core::ipc::{EngineSnapshot, StartMeetingRequest};
 use openmeet_core::providers::{
     EmbeddingProvider, LlmProvider, ProviderSet, TranscriptionSession, TranscriptionSessionConfig,
 };
@@ -892,13 +892,7 @@ impl Engine {
     // Assistant actions
     // ------------------------------------------------------------------
 
-    /// Generate (or regenerate) a suggested answer (hotkey Ctrl+Shift+Enter).
-    pub fn generate_answer(&self, req: GenerateAnswerRequest) -> Result<Id, CoreError> {
-        crate::assist::generate_answer(self, req)
-    }
-
-    /// Interviewer: follow-ups for the candidate's latest answer.
-    /// Candidate: questions the user could ask the interviewer.
+    /// Follow-up questions for the candidate's latest answer.
     pub fn generate_followups(&self) -> Result<Id, CoreError> {
         crate::assist::generate_followups(self)
     }
@@ -908,12 +902,7 @@ impl Engine {
         crate::assist::ask(self, prompt)
     }
 
-    /// Clarifying questions for the latest (ambiguous) question.
-    pub fn clarify(&self) -> Result<Id, CoreError> {
-        crate::assist::clarify(self)
-    }
-
-    /// Overlay answer controls (Shorter, Longer, Regenerate, ...).
+    /// Controls on an Ask OpenMeet response (Shorter, Longer, Regenerate, ...).
     pub fn refine(&self, request_id: &str, refinement: Refinement) -> Result<Id, CoreError> {
         crate::assist::refine(self, request_id, refinement)
     }
@@ -972,35 +961,6 @@ impl Engine {
             suggestion: Some(suggestion),
         });
         Ok(())
-    }
-
-    pub fn set_mode(&self, mode: Mode) {
-        let meeting_id = {
-            let mut st = self.inner.state.lock();
-            st.mode = mode;
-            st.runtime.as_mut().and_then(|rt| {
-                if rt.state().is_live() {
-                    rt.meeting.mode = mode;
-                    rt.meeting.participants =
-                        MeetingRuntime::participants_for(mode, rt.system_audio_active);
-                    rt.turn.reset();
-                    Some(rt.meeting.id.clone())
-                } else {
-                    None
-                }
-            })
-        };
-        self.inner.settings.write().mode = mode;
-        self.emit(MeetingEvent::ModeChanged { mode });
-        if let Some(id) = meeting_id {
-            self.emit_state(&id);
-        }
-    }
-
-    pub fn toggle_mode(&self) -> Mode {
-        let next = self.mode().toggled();
-        self.set_mode(next);
-        next
     }
 
     pub fn set_style(&self, style: AnswerStyle) {
@@ -1188,7 +1148,6 @@ fn sources_of(rt: &MeetingRuntime) -> Vec<AudioSourceKind> {
 
 fn default_title(mode: Mode) -> String {
     match mode {
-        Mode::Candidate => "Meeting".to_string(),
         Mode::Interviewer => "Interview".to_string(),
     }
 }

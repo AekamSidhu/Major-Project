@@ -3,9 +3,7 @@
 
 import { useState } from "react";
 import { api, errorMessage } from "@/lib/ipc";
-import { ChoiceCards } from "../../components/fields";
 import { saveSettings } from "../../components/save";
-import { MODE_OPTIONS } from "../../components/settingsMeta";
 import { useSettings } from "../../components/useSettings";
 import { useMain } from "../../store";
 import { Banner, Button, ConfirmDialog, Field, PageHeader, Section, ToggleField } from "../../ui";
@@ -39,21 +37,6 @@ export function GeneralSection() {
     <>
       <PageHeader title="General" />
       {error && <Banner tone="danger">{error}</Banner>}
-      <Section
-        title="Default mode"
-        description="Also switchable from the overlay, the tray menu or the mode hotkey."
-      >
-        <ChoiceCards
-          label="Mode"
-          hideLabel
-          value={settings.mode}
-          options={MODE_OPTIONS}
-          onChange={(m) => {
-            // Switches the live meeting too; the backend saves the setting.
-            void api.setMode(m).then(reloadSettings, (e: unknown) => setError(errorMessage(e)));
-          }}
-        />
-      </Section>
       <Section title="Startup & notifications">
         <ToggleField
           label="Launch OpenMeet at login"

@@ -15,25 +15,16 @@ use crate::ids::Id;
 // Modes, speakers and sources
 // ---------------------------------------------------------------------------
 
-/// Which side of the conversation OpenMeet is assisting.
+/// Who OpenMeet is assisting. Interviewer is the only mode; the type stays an
+/// enum so another mode (e.g. workplace meetings) can be added without
+/// changing stored meetings or the IPC contract.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum Mode {
-    /// Assists the person answering questions.
+    /// Assists the person asking the questions.
     #[default]
-    Candidate,
-    /// Assists the person asking questions.
     Interviewer,
-}
-
-impl Mode {
-    pub fn toggled(self) -> Mode {
-        match self {
-            Mode::Candidate => Mode::Interviewer,
-            Mode::Interviewer => Mode::Candidate,
-        }
-    }
 }
 
 /// Where a piece of audio came from.
@@ -66,7 +57,6 @@ impl SpeakerRole {
     pub fn label(self, mode: Mode) -> &'static str {
         match (self, mode) {
             (SpeakerRole::User, _) => "You",
-            (SpeakerRole::Remote, Mode::Candidate) => "Interviewer",
             (SpeakerRole::Remote, Mode::Interviewer) => "Candidate",
             (SpeakerRole::Unknown, _) => "Speaker",
         }
@@ -225,8 +215,6 @@ impl QuestionCategory {
 pub enum DetectionMethod {
     /// Rule/feature based detector (fast path).
     Heuristic,
-    /// Confirmed or produced by an LLM classifier.
-    Semantic,
     /// The user explicitly asked for help (hotkey / Ask OpenMeet).
     Manual,
     /// Triggered by a voice command.
@@ -338,17 +326,7 @@ impl AnswerStyle {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export)]
-pub enum ResponseLength {
-    Short,
-    #[default]
-    Medium,
-    Long,
-}
-
-/// Overlay answer controls.
+/// Controls on an Ask OpenMeet response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -368,14 +346,11 @@ pub enum Refinement {
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum RequestKind {
-    CandidateAnswer,
     InterviewerFollowups,
     AskAi,
     Refinement,
-    Clarification,
     Summary,
     Compression,
-    QuestionClassification,
     TopicAnalysis,
     ScreenAnalysis,
 }
@@ -386,11 +361,11 @@ pub enum RequestKind {
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum RequestSlot {
-    /// The main overlay card: answers, Ask OpenMeet, refinements.
+    /// The main overlay card: Ask OpenMeet and its refinements.
     Primary,
     /// Interviewer follow-up suggestions.
     Followups,
-    /// Not rendered: compression, classification, summaries, screen analysis.
+    /// Not rendered: compression, summaries, topic and screen analysis.
     Background,
 }
 
@@ -421,11 +396,9 @@ impl AnswerState {
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum SuggestionKind {
-    Answer,
     Followups,
     Ask,
     Refinement,
-    Clarification,
 }
 
 /// A completed AI suggestion (persisted in `ai_suggestions`).
@@ -984,8 +957,6 @@ pub enum VoiceCommand {
     Explain,
     /// "give me a follow-up" – generate follow-ups.
     FollowUp,
-    /// "answer that" – generate an answer for the latest question.
-    Answer,
     /// "make that concise/shorter".
     Concise,
     /// "more detail / longer".
@@ -1003,11 +974,9 @@ pub enum VoiceCommand {
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]
 pub struct UserProfile {
-    /// Candidate mode: resume / background notes in the user's own words.
-    pub background: String,
     /// Role / job description / meeting agenda.
     pub role_context: String,
-    /// Interviewer mode: planned topics, one per line.
+    /// Planned interview topics, one per line.
     pub planned_topics: String,
     /// Extra standing instructions for the assistant.
     pub custom_instructions: String,

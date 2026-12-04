@@ -28,7 +28,7 @@ const STREAM: &str = concat!(
 );
 
 fn request(latency: bool) -> LlmRequest {
-    let mut r = LlmRequest::new(RequestKind::CandidateAnswer, "System prompt.", "Question?");
+    let mut r = LlmRequest::new(RequestKind::AskAi, "System prompt.", "Question?");
     r.temperature = Some(0.3);
     r.max_output_tokens = 600;
     r.latency_sensitive = latency;

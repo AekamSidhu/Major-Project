@@ -55,16 +55,14 @@ export function categoryLabel(c: QuestionCategory): string {
 
 const SHORTCUT_LABELS: Record<ShortcutAction, string> = {
   toggle_overlay: "Show / hide overlay",
-  generate_answer: "Generate answer",
   generate_followups: "Generate follow-ups",
   ask_ai: "Ask OpenMeet",
-  toggle_mode: "Toggle candidate / interviewer mode",
   toggle_click_through: "Toggle click-through",
   capture_screen: "Capture screen manually",
   pause_resume: "Pause / resume processing",
   emergency_stop: "Emergency privacy stop",
   expand_hud: "Expand / collapse HUD",
-  cycle_style: "Cycle answer style",
+  cycle_style: "Cycle response style",
 };
 
 export function shortcutLabel(a: ShortcutAction): string {

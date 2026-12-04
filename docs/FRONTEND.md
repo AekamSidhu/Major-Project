@@ -46,8 +46,8 @@ Two windows, two entry points:
 * **Events** (`openmeet://event`, type `MeetingEvent`, discriminant `type`):
   every subsystem reports through them. Key semantics:
   * `ANSWER_STARTED { requestId, kind, slot, questionText, category, style, parentId }`
-    starts a request in a UI slot (`primary` = answers / Ask / refinements /
-    clarifications; `followups` = interviewer follow-ups). **The UI must show
+    starts a request in a UI slot (`primary` = Ask OpenMeet / refinements;
+    `followups` = interviewer follow-ups). **The UI must show
     only the latest `requestId` per slot and ignore deltas/completions/state
     changes for any other id** (stale responses must never overwrite newer ones).
   * `ANSWER_DELTA { requestId, text }` — append; render progressively.
@@ -111,23 +111,22 @@ States (spec §5) rendered inside one compact card (default width 380 px):
 * **Hidden** — window hidden by the backend (nothing to render).
 * **Idle** (no meeting) — tiny "OpenMeet · Ready" pill with an *Ask* button
   (Ask OpenMeet works without a meeting) and a link to open the main window.
-* **Listening** — minimal `● Listening` (mode badge `Candidate`/`Interviewer`,
-  subtle pulsing dot; audio level shimmer optional).
+* **Listening** — minimal `● Listening` (subtle pulsing dot; audio level shimmer optional).
 * **Paused** — `❚❚ Paused` + Resume button.
 * **Processing** — `● Thinking…` while a request is `context_building` /
   `requesting`.
-* **Question detected / answer streaming** (candidate mode, primary slot):
+* **Ask OpenMeet response streaming** (primary slot):
   ```
-  QUESTION · System Design
-  "How did you handle scaling the database?"
+  ASK OPENMEET
+  "What did the candidate say about scaling the database?"
   SUGGESTED STRUCTURE (if any) 1. … 2. …
-  SUGGESTED ANSWER   streamed text with caret while streaming
+  ANSWER             streamed text with caret while streaming
   KEY POINTS         • …
   EXAMPLE (collapsible)  FOLLOW-UP you could ask  BASIS (shown only via "Show reasoning")
   CAVEAT (highlighted when present — "Context insufficient — verify before using.")
   ```
   Render progressively from `parseAnswer(text)` on every delta.
-* **Follow-ups** (interviewer mode, followups slot): `FOLLOW-UP QUESTIONS` list,
+* **Follow-ups** (followups slot): `FOLLOW-UP QUESTIONS` list,
   each with question (`→`), category chip, priority (high = accent), the short
   reason (muted), click-to-copy; progressive as `FOLLOWUPS_READY` arrives.
   Also show the topic tracker compactly (`✓ covered → current ○ pending`) and
@@ -149,11 +148,9 @@ States (spec §5) rendered inside one compact card (default width 380 px):
   Give example, Show reasoning (→ `refineAnswer(id, "show_rationale")`), Copy
   (`@tauri-apps/plugin-clipboard-manager` `writeText`, using
   `answerToPlainText`), Pin (`pinSuggestion`), Dismiss (`dismissSuggestion`).
-  Answer style switcher (Concise, Detailed, Technical, Simple, STAR,
-  Example-driven, Step-by-step → `setAnswerStyle`). Generate-answer button when
-  no answer is shown.
-* **Header row**: drag handle (`data-tauri-drag-region`), status, mode badge
-  (click toggles mode via `setMode`), click-through indicator, capture-privacy
+  "Suggest follow-ups" button when nothing is shown.
+* **Header row**: drag handle (`data-tauri-drag-region`), status,
+  click-through indicator, capture-privacy
   indicator (shield, from `getCapturePrivacyStatus` / `PRIVACY_STATE_CHANGED`),
   pause, hide (`overlayHide`), open main window.
 * **Pinned** suggestions: small collapsible list.
@@ -178,7 +175,7 @@ States (spec §5) rendered inside one compact card (default width 380 px):
 ### Owner "main-meeting" — `src/main/sections/Home.tsx`, `src/main/sections/History.tsx` (+ any `src/main/sections/home/*`, `src/main/sections/history/*`)
 
 * **Home — not in a meeting**: the Start Meeting flow (spec §68) on one calm
-  page: 1) mode (Candidate / Interviewer, with one-line explanations);
+  page: 1) interview title;
   2) audio: microphone toggle (+ device name from settings), system audio
   toggle (disabled with the reason when `listAudioDevices().systemAudio.supported`
   is false); 3) optional screen context (off by default; pick a source from
@@ -196,7 +193,7 @@ States (spec §5) rendered inside one compact card (default width 380 px):
   stop** (danger), Show/Hide overlay; quick toggles for microphone/system
   audio/screen context (`setScreenCapture`) where possible, link to switch
   providers; live transcript (speaker labels via `SpeakerRole` and mode:
-  user → "You", remote → "Interviewer"/"Candidate", unknown → "Speaker";
+  user → "You", remote → "Candidate", unknown → "Speaker";
   partials in muted italics, auto-scroll that pauses when the user scrolls up);
   detected questions list; topics; component health warnings (from
   `live.components` with status error/degraded/unsupported).
@@ -233,9 +230,9 @@ States (spec §5) rendered inside one compact card (default width 380 px):
   microphone device select + system-audio device select from
   `listAudioDevices()`, enable toggles, live level meter
   (`startAudioTest`/`stopAudioTest` + `AUDIO_LEVEL` events), VAD sensitivity,
-  silence length. Assistant behaviour (`settings.assistant`): auto-answer,
-  auto-follow-ups, semantic detection, detection threshold, answer style,
-  response length, context window, follow-up min words, turn-end silence.
+  silence length. Assistant behaviour (`settings.assistant`): auto-follow-ups,
+  detection threshold, Ask OpenMeet response style, context window, follow-up
+  min words, turn-end silence.
 * **Screen context** (`settings.screen`): explicit enable (off by default),
   source picker (`listScreenSources`), frequency (Manual / 1 / 2 / 5 fps),
   change threshold, max vision calls per minute, store screenshots (off;
@@ -271,10 +268,10 @@ States (spec §5) rendered inside one compact card (default width 380 px):
 * **Diagnostics** (spec §57, §75): component health grid (`getDiagnostics`,
   live via events), latency stats table (p50/p95/last/max), memory & CPU,
   version/platform; "Run benchmark" (`runBenchmark`) results table.
-  **Developer tools** (only when `developerMode`): simulate incoming question,
+  **Developer tools** (only when `developerMode`): simulate a
   transcript line (speaker select), candidate answer, screen change, AI
   response, AI failure, network latency (`simulate`), clear simulation.
-* **Onboarding** (spec §67, first launch, full window): Welcome → choose mode →
+* **Onboarding** (spec §67, first launch, full window): Welcome →
   AI provider (Local via Ollama recommended; or cloud with key entry) →
   transcription provider (local sidecar status/setup hint, or cloud) →
   microphone (device + level test) → optional screen context (stays off unless

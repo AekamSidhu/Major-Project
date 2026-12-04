@@ -84,8 +84,9 @@ API key is optional (`OPENAI_COMPATIBLE_API_KEY`). A server on localhost is
 ### Fast model (optional)
 
 Settings → AI providers → *Fast model*: a cheaper/faster model on the same
-provider for background work (semantic question classification, context
-compression, topic analysis). Live answers always use the main model.
+provider for background work (context
+compression, topic analysis). Follow-ups and Ask OpenMeet always use the main
+model.
 
 ---
 

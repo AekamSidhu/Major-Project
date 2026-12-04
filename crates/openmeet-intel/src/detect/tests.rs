@@ -28,7 +28,7 @@ fn run(mode: Mode, role: SpeakerRole, text: &str) -> DetectionResult {
 }
 
 fn remote(text: &str) -> DetectionResult {
-    run(Mode::Candidate, SpeakerRole::Remote, text)
+    run(Mode::Interviewer, SpeakerRole::Remote, text)
 }
 
 // ---------------------------------------------------------------------------
@@ -202,9 +202,7 @@ fn interviewer_own_questions_do_not_require_response() {
 #[test]
 fn speaker_role_table() {
     let q = "How did you test the migration?";
-    assert!(run(Mode::Candidate, SpeakerRole::Remote, q).requires_response);
-    assert!(!run(Mode::Candidate, SpeakerRole::User, q).requires_response);
-    let unknown = run(Mode::Candidate, SpeakerRole::Unknown, q);
+    let unknown = run(Mode::Interviewer, SpeakerRole::Unknown, q);
     assert!(unknown.requires_response);
     assert!(
         unknown.confidence < remote(q).confidence,
@@ -265,7 +263,7 @@ fn lead_in_is_merged() {
     let r = detect(&DetectionInput {
         segment: &q,
         recent: std::slice::from_ref(&lead),
-        mode: Mode::Candidate,
+        mode: Mode::Interviewer,
         last_question: None,
     });
     assert!(r.is_question);
@@ -291,7 +289,7 @@ fn lead_in_is_merged() {
     let r = detect(&DetectionInput {
         segment: &q2,
         recent: std::slice::from_ref(&far),
-        mode: Mode::Candidate,
+        mode: Mode::Interviewer,
         last_question: None,
     });
     assert_eq!(r.segment_ids, vec!["b"]);
@@ -310,7 +308,7 @@ fn split_utterance_fragment_is_joined() {
     let r = detect(&DetectionInput {
         segment: &rest,
         recent: std::slice::from_ref(&frag),
-        mode: Mode::Candidate,
+        mode: Mode::Interviewer,
         last_question: None,
     });
     assert!(r.is_question, "{r:?}");
@@ -356,7 +354,7 @@ fn continuation_supersedes_previous_question() {
     let r = detect(&DetectionInput {
         segment: &second,
         recent: std::slice::from_ref(&first),
-        mode: Mode::Candidate,
+        mode: Mode::Interviewer,
         last_question: Some(&last),
     });
     assert!(r.is_question);
@@ -378,7 +376,7 @@ fn continuation_supersedes_previous_question() {
     let r = detect(&DetectionInput {
         segment: &late,
         recent: std::slice::from_ref(&first),
-        mode: Mode::Candidate,
+        mode: Mode::Interviewer,
         last_question: Some(&last),
     });
     assert!(r.supersedes.is_none());

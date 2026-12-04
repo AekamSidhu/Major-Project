@@ -32,7 +32,7 @@ const EMPTY_SNAPSHOT: EngineSnapshot = {
   meeting: null,
   state: "idle",
   pausedReason: null,
-  mode: "candidate",
+  mode: "interviewer",
   style: "concise",
   transcript: [],
   questions: [],

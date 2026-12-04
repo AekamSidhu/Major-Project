@@ -236,7 +236,7 @@ mod tests {
         Meeting {
             id: "m1".into(),
             title: "t".into(),
-            mode: Mode::Candidate,
+            mode: Mode::Interviewer,
             state: MeetingState::Active,
             started_at: 1,
             ended_at: None,

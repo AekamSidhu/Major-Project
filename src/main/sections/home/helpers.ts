@@ -60,9 +60,14 @@ export function homeView(
   return "start";
 }
 
+const MODE_LABELS: Record<Mode, string> = { interviewer: "Interviewer" };
+
 export function modeLabel(mode: Mode): string {
-  return mode === "candidate" ? "Candidate" : "Interviewer";
+  return MODE_LABELS[mode];
 }
+
+/** Label of the other side of the conversation in each mode. */
+const REMOTE_LABELS: Record<Mode, string> = { interviewer: "Candidate" };
 
 /** Badge text + tone for the live meeting state. */
 export function meetingStateBadge(
@@ -109,7 +114,7 @@ export function speakerLabel(role: SpeakerRole, mode: Mode): string {
     case "user":
       return "You";
     case "remote":
-      return mode === "candidate" ? "Interviewer" : "Candidate";
+      return REMOTE_LABELS[mode];
     case "unknown":
       return "Speaker";
   }

@@ -152,7 +152,7 @@ mod tests {
                 line("Interviewer", "Why Kafka?", 60_000),
                 line("You", "We needed replayable events.", 65_000),
             ],
-            Mode::Candidate,
+            Mode::Interviewer,
         );
         assert_eq!(p.id, ID);
         assert!(p.system.contains("never add facts"));

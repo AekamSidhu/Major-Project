@@ -5,15 +5,11 @@
  */
 export type UserProfile = { 
 /**
- * Candidate mode: resume / background notes in the user's own words.
- */
-background: string, 
-/**
  * Role / job description / meeting agenda.
  */
 roleContext: string, 
 /**
- * Interviewer mode: planned topics, one per line.
+ * Planned interview topics, one per line.
  */
 plannedTopics: string, 
 /**

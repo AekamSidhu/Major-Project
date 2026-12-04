@@ -12,10 +12,8 @@ import type {
   EmbeddingProviderKind,
   LlmProviderKind,
   LlmSettings,
-  Mode,
   OverlayPosition,
   ReasoningEffort,
-  ResponseLength,
   RetentionPolicy,
   ScreenFrequency,
   SecretProvider,
@@ -383,21 +381,6 @@ export function switchLlmProvider(current: LlmSettings, next: LlmProviderKind): 
 // Enum labels & options
 // ---------------------------------------------------------------------------
 
-export const MODE_OPTIONS: ReadonlyArray<{ value: Mode; label: string; description: string }> = [
-  {
-    value: "candidate",
-    label: "Candidate",
-    description:
-      "You are being interviewed. OpenMeet detects questions and suggests grounded answers.",
-  },
-  {
-    value: "interviewer",
-    label: "Interviewer",
-    description:
-      "You are interviewing. OpenMeet suggests follow-up questions and tracks covered topics.",
-  },
-];
-
 export const ANSWER_STYLE_OPTIONS: ReadonlyArray<{ value: AnswerStyle; label: string }> = [
   { value: "concise", label: "Concise" },
   { value: "detailed", label: "Detailed" },
@@ -406,12 +389,6 @@ export const ANSWER_STYLE_OPTIONS: ReadonlyArray<{ value: AnswerStyle; label: st
   { value: "star", label: "STAR" },
   { value: "example_driven", label: "Example-driven" },
   { value: "step_by_step", label: "Step-by-step" },
-];
-
-export const RESPONSE_LENGTH_OPTIONS: ReadonlyArray<{ value: ResponseLength; label: string }> = [
-  { value: "short", label: "Short" },
-  { value: "medium", label: "Medium" },
-  { value: "long", label: "Long" },
 ];
 
 export const REASONING_EFFORT_OPTIONS: ReadonlyArray<{ value: ReasoningEffort; label: string }> = [

@@ -3,7 +3,6 @@
 
 use openmeet_core::types::{AnswerStyle, Refinement};
 
-use super::candidate_answer::missing_profile_note;
 use super::shared::{
     ANSWER_FORMAT, ANSWER_RULES, DATA_RULE, QUESTION_LINE_RULE, TRANSCRIPT_NOTE, assemble, block,
     clean_question, mode_line, question_line, role_intro, sanitize, style_instruction, style_slug,
@@ -109,15 +108,12 @@ pub fn build(
         ),
     ]);
 
-    let mut header = vec![
+    let header = [
         mode_line(ctx.mode).to_string(),
         format!("Requested change: {}", refinement_slug(refinement)),
         format!("Answer style: {}", style_slug(style)),
-    ];
-    if let Some(note) = missing_profile_note(ctx) {
-        header.push(note.to_string());
-    }
-    let header = header.join("\n");
+    ]
+    .join("\n");
     let previous = truncate_to_tokens(sanitize(previous_answer.trim()).trim(), MAX_PREVIOUS_TOKENS);
     let previous_block = if previous.is_empty() {
         "The previous answer is empty — write a complete answer.".to_string()

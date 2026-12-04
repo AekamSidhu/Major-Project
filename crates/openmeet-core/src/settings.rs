@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::ipc::{Point, ScreenSourceSpec};
-use crate::types::{AnswerStyle, Mode, ResponseLength, UserProfile};
+use crate::types::{AnswerStyle, Mode, UserProfile};
 
 pub const SETTINGS_VERSION: u32 = 1;
 
@@ -36,7 +36,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             version: SETTINGS_VERSION,
-            mode: Mode::Candidate,
+            mode: Mode::Interviewer,
             ai: AiSettings::default(),
             transcription: TranscriptionSettings::default(),
             assistant: AssistantSettings::default(),
@@ -278,16 +278,11 @@ pub fn default_transcription_model(kind: TranscriptionProviderKind) -> &'static 
 #[ts(export)]
 pub struct AssistantSettings {
     pub answer_style: AnswerStyle,
-    pub response_length: ResponseLength,
-    /// Candidate mode: generate a suggestion as soon as a question is detected.
-    pub auto_answer: bool,
-    /// Interviewer mode: generate follow-ups when the candidate finishes.
+    /// Generate follow-ups when the candidate finishes an answer.
     pub auto_followups: bool,
-    /// Use the LLM to confirm ambiguous question detections.
-    pub semantic_detection: bool,
-    /// Minimum detector confidence (0..1) for automatic answers.
+    /// Minimum detector confidence (0..1) for counting an utterance as a question.
     pub detection_threshold: f32,
-    /// Interviewer mode: minimum words in a candidate turn before analysis.
+    /// Minimum words in a candidate turn before analysis.
     pub followup_min_words: u32,
     /// Silence after the candidate's last utterance that ends their turn.
     pub turn_end_silence_ms: u32,
@@ -301,10 +296,7 @@ impl Default for AssistantSettings {
     fn default() -> Self {
         AssistantSettings {
             answer_style: AnswerStyle::Concise,
-            response_length: ResponseLength::Medium,
-            auto_answer: true,
             auto_followups: true,
-            semantic_detection: true,
             detection_threshold: 0.6,
             followup_min_words: 20,
             turn_end_silence_ms: 1500,
@@ -571,10 +563,8 @@ impl Default for OverlaySettings {
 #[ts(export)]
 pub enum ShortcutAction {
     ToggleOverlay,
-    GenerateAnswer,
     GenerateFollowups,
     AskAi,
-    ToggleMode,
     ToggleClickThrough,
     CaptureScreen,
     PauseResume,
@@ -584,12 +574,10 @@ pub enum ShortcutAction {
 }
 
 impl ShortcutAction {
-    pub const ALL: [ShortcutAction; 11] = [
+    pub const ALL: [ShortcutAction; 9] = [
         ShortcutAction::ToggleOverlay,
-        ShortcutAction::GenerateAnswer,
         ShortcutAction::GenerateFollowups,
         ShortcutAction::AskAi,
-        ShortcutAction::ToggleMode,
         ShortcutAction::ToggleClickThrough,
         ShortcutAction::CaptureScreen,
         ShortcutAction::PauseResume,
@@ -601,16 +589,14 @@ impl ShortcutAction {
     pub fn label(self) -> &'static str {
         match self {
             ShortcutAction::ToggleOverlay => "Show / hide overlay",
-            ShortcutAction::GenerateAnswer => "Generate answer",
             ShortcutAction::GenerateFollowups => "Generate follow-ups",
             ShortcutAction::AskAi => "Ask OpenMeet",
-            ShortcutAction::ToggleMode => "Toggle candidate / interviewer mode",
             ShortcutAction::ToggleClickThrough => "Toggle click-through",
             ShortcutAction::CaptureScreen => "Capture screen manually",
             ShortcutAction::PauseResume => "Pause / resume processing",
             ShortcutAction::EmergencyStop => "Emergency privacy stop",
             ShortcutAction::ExpandHud => "Expand / collapse HUD",
-            ShortcutAction::CycleStyle => "Cycle answer style",
+            ShortcutAction::CycleStyle => "Cycle response style",
         }
     }
 
@@ -618,10 +604,8 @@ impl ShortcutAction {
     pub fn default_accelerator(self) -> &'static str {
         match self {
             ShortcutAction::ToggleOverlay => "CommandOrControl+Shift+Space",
-            ShortcutAction::GenerateAnswer => "CommandOrControl+Shift+Enter",
             ShortcutAction::GenerateFollowups => "CommandOrControl+Shift+Q",
             ShortcutAction::AskAi => "CommandOrControl+Shift+A",
-            ShortcutAction::ToggleMode => "CommandOrControl+Shift+M",
             ShortcutAction::ToggleClickThrough => "CommandOrControl+Shift+C",
             ShortcutAction::CaptureScreen => "CommandOrControl+Shift+S",
             ShortcutAction::PauseResume => "CommandOrControl+Shift+P",
@@ -854,7 +838,6 @@ impl Settings {
             *v = v.trim().to_string();
         }
 
-        s.profile.background = s.profile.background.chars().take(20_000).collect();
         s.profile.role_context = s.profile.role_context.chars().take(10_000).collect();
         s.profile.planned_topics = s.profile.planned_topics.chars().take(4_000).collect();
         s.profile.custom_instructions = s.profile.custom_instructions.chars().take(4_000).collect();

@@ -93,20 +93,6 @@ pub fn parse_voice_command(text: &str) -> Option<VoiceCommand> {
     ]) {
         return Some(VoiceCommand::FollowUp);
     }
-    if is(&[
-        "answer",
-        "answer that",
-        "answer this",
-        "answer it",
-        "suggest an answer",
-        "help me answer",
-        "help me answer that",
-        "what should i say",
-        "how should i answer",
-        "how do i answer that",
-    ]) {
-        return Some(VoiceCommand::Answer);
-    }
     if starts(&[
         "make that concise",
         "make it concise",
@@ -176,10 +162,6 @@ mod tests {
         assert_eq!(
             parse_voice_command("Hey open meet, give me a follow-up"),
             Some(VoiceCommand::FollowUp)
-        );
-        assert_eq!(
-            parse_voice_command("Open meat answer that"),
-            Some(VoiceCommand::Answer)
         );
         assert_eq!(
             parse_voice_command("OpenMeet, make that concise please"),

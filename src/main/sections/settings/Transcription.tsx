@@ -10,7 +10,7 @@ import {
 } from "../../components/AudioDevicePicker";
 import { NumberSetting, SelectSetting, SliderSetting } from "../../components/fields";
 import { saveSettings } from "../../components/save";
-import { ANSWER_STYLE_OPTIONS, RESPONSE_LENGTH_OPTIONS } from "../../components/settingsMeta";
+import { ANSWER_STYLE_OPTIONS } from "../../components/settingsMeta";
 import { TranscriptionProviderForm } from "../../components/TranscriptionProviderForm";
 import { useSettings } from "../../components/useSettings";
 import { PageHeader, Section, ToggleField } from "../../ui";
@@ -80,17 +80,7 @@ function AssistantBehaviour() {
       description="When suggestions appear and how much context they use."
     >
       <ToggleField
-        label="Suggest answers automatically (candidate mode)"
-        description="Starts a suggestion as soon as a question to you is detected. Off: press the Answer hotkey."
-        checked={a.autoAnswer}
-        onChange={(v) =>
-          void saveSettings((d) => {
-            d.assistant.autoAnswer = v;
-          })
-        }
-      />
-      <ToggleField
-        label="Suggest follow-ups automatically (interviewer mode)"
+        label="Suggest follow-ups automatically"
         description="Suggests follow-up questions when the candidate finishes an answer."
         checked={a.autoFollowups}
         onChange={(v) =>
@@ -99,19 +89,9 @@ function AssistantBehaviour() {
           })
         }
       />
-      <ToggleField
-        label="Confirm unclear questions with the AI model"
-        description="Asks the language model about sentences the fast detector is unsure about. More accurate; one extra small request each time."
-        checked={a.semanticDetection}
-        onChange={(v) =>
-          void saveSettings((d) => {
-            d.assistant.semanticDetection = v;
-          })
-        }
-      />
       <SliderSetting
         label="Detection confidence"
-        description="Minimum confidence before a question triggers an automatic suggestion."
+        description="Minimum confidence before something you say is recorded as a question (used for topic coverage and to avoid repeated follow-ups)."
         value={a.detectionThreshold}
         min={0.1}
         max={0.99}
@@ -124,22 +104,12 @@ function AssistantBehaviour() {
         }
       />
       <SelectSetting
-        label="Default answer style"
+        label="Ask OpenMeet response style"
         value={a.answerStyle}
         options={ANSWER_STYLE_OPTIONS}
         onChange={(v) =>
           void saveSettings((d) => {
             d.assistant.answerStyle = v;
-          })
-        }
-      />
-      <SelectSetting
-        label="Response length"
-        value={a.responseLength}
-        options={RESPONSE_LENGTH_OPTIONS}
-        onChange={(v) =>
-          void saveSettings((d) => {
-            d.assistant.responseLength = v;
           })
         }
       />
@@ -171,7 +141,7 @@ function AssistantBehaviour() {
       />
       <NumberSetting
         label="Minimum answer length for follow-ups"
-        description="Interviewer mode: candidate answers shorter than this are not analyzed."
+        description="Candidate answers shorter than this are not analyzed."
         value={a.followupMinWords}
         min={3}
         max={400}
@@ -184,7 +154,7 @@ function AssistantBehaviour() {
       />
       <SliderSetting
         label="End of the candidate's turn"
-        description="Interviewer mode: silence after the candidate's last sentence before follow-ups are suggested."
+        description="Silence after the candidate's last sentence before follow-ups are suggested."
         value={a.turnEndSilenceMs}
         min={400}
         max={10000}

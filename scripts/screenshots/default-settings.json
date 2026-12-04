@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "mode": "candidate",
+  "mode": "interviewer",
   "ai": {
     "llm": {
       "provider": "ollama",
@@ -33,10 +33,7 @@
   },
   "assistant": {
     "answerStyle": "concise",
-    "responseLength": "medium",
-    "autoAnswer": true,
     "autoFollowups": true,
-    "semanticDetection": true,
     "detectionThreshold": 0.6,
     "followupMinWords": 20,
     "turnEndSilenceMs": 1500,
@@ -85,10 +82,8 @@
   "shortcuts": {
     "bindings": {
       "toggle_overlay": "CommandOrControl+Shift+Space",
-      "generate_answer": "CommandOrControl+Shift+Enter",
       "generate_followups": "CommandOrControl+Shift+Q",
       "ask_ai": "CommandOrControl+Shift+A",
-      "toggle_mode": "CommandOrControl+Shift+M",
       "toggle_click_through": "CommandOrControl+Shift+C",
       "capture_screen": "CommandOrControl+Shift+S",
       "pause_resume": "CommandOrControl+Shift+P",
@@ -105,7 +100,6 @@
     "notifications": true
   },
   "profile": {
-    "background": "",
     "roleContext": "",
     "plannedTopics": "",
     "customInstructions": ""

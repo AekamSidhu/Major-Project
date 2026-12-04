@@ -1,19 +1,17 @@
 // The overlay: a compact, translucent HUD that floats above the meeting.
-// It prioritizes the current piece of information: status → question →
-// answer / follow-ups → actions (spec §61).
+// It prioritizes the current piece of information: status → follow-ups /
+// Ask OpenMeet → actions (spec §61).
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { onMeetingEvent, onUiCommand } from "@/lib/ipc";
 import { parseAnswer } from "@/lib/answer";
 import { applyAppearance, watchSystemTheme } from "@/lib/theme";
 import {
-  generateAnswer,
   hideOverlay,
   openMainWindow,
   pauseMeeting,
   resumeMeeting,
   setClickThrough,
-  setMode,
   setPinned,
   submitAsk,
 } from "./actions";
@@ -103,7 +101,6 @@ function Header() {
   const hideKey = useHotkey("toggle_overlay");
   const clickKey = useHotkey("toggle_click_through");
   const expandKey = useHotkey("expand_hud");
-  const modeKey = useHotkey("toggle_mode");
   const privacy = core.privacy;
   const screen = screenActive(core.components);
 
@@ -131,14 +128,6 @@ function Header() {
           {expanded ? status.label : hudLabel(core)}
         </span>
       </span>
-      <button
-        type="button"
-        onClick={() => void setMode(core.mode === "candidate" ? "interviewer" : "candidate")}
-        title={withHotkey("Switch mode", modeKey)}
-        className="ml-1 rounded-[5px] border border-border px-1.5 py-px text-[0.72rem] font-medium text-muted hover:text-fg"
-      >
-        {core.mode === "candidate" ? "Candidate" : "Interviewer"}
-      </button>
       <span data-tauri-drag-region className="flex-1" />
       {screen && (
         <span title="Screen context is on" className="text-muted">
@@ -275,14 +264,13 @@ function ComponentWarning() {
 
 function Ticker() {
   const ticker = useOverlay((s) => s.core.ticker);
-  const mode = useOverlay((s) => s.core.mode);
   if (!ticker) return null;
   return (
     <p
       className={cx("truncate text-[0.74rem] text-muted", !ticker.isFinal && "italic")}
       title={ticker.text}
     >
-      <span className="font-medium">{speakerLabel(ticker.speakerRole, mode)}:</span>{" "}
+      <span className="font-medium">{speakerLabel(ticker.speakerRole)}:</span>{" "}
       {tickerText(ticker.text, 120)}
     </p>
   );
@@ -397,7 +385,6 @@ function Body() {
   const live = isLive(core.meetingState);
   const p = core.primary;
   const f = core.followups;
-  const interviewer = core.mode === "interviewer";
 
   return (
     <div
@@ -411,39 +398,16 @@ function Body() {
       <Notices />
       {!core.processingStopped && <ComponentWarning />}
 
-      {core.pendingQuestion && (!p || p.questionId !== core.pendingQuestion.id) && !interviewer && (
-        <div className="om-fade-in">
-          <SectionLabel>Question detected</SectionLabel>
-          <p className="mt-0.5 text-[0.88rem] font-medium text-fg">
-            “{core.pendingQuestion.question}”
-          </p>
-          {!core.pendingQuestion.requiresResponse && (
-            <p className="mt-0.5 text-[0.74rem] text-muted">Asked by you — no answer suggested.</p>
-          )}
-          {core.pendingQuestion.requiresResponse && (
-            <div className="mt-1">
-              <ActionButton
-                onClick={() => void generateAnswer(core.pendingQuestion?.question ?? null)}
-              >
-                Suggest an answer
-              </ActionButton>
-            </div>
-          )}
-        </div>
-      )}
+      {f && <FollowupsCard f={f} />}
+      {p && <PrimaryCard p={p} />}
 
-      {interviewer && f && <FollowupsCard f={f} />}
-      {p && <PrimaryCard p={p} style={core.style} mode={core.mode} />}
-
-      {!p && !(interviewer && f) && !core.pendingQuestion && !core.processingStopped && (
+      {!p && !f && !core.processingStopped && (
         <div className="space-y-2">
           {live ? (
             <p className="text-[0.82rem] text-fg-soft">
               {core.meetingState === "paused"
                 ? "Paused — nothing is being captured."
-                : interviewer
-                  ? "Listening. Follow-up questions appear when the candidate finishes an answer."
-                  : "Listening. Suggestions appear when a question is detected."}
+                : "Listening. Follow-up questions appear when the candidate finishes an answer."}
             </p>
           ) : (
             <p className="text-[0.82rem] text-fg-soft">
@@ -452,7 +416,7 @@ function Body() {
                 : "Ready. Start a meeting in OpenMeet, or ask anything."}
             </p>
           )}
-          {live && core.meetingState !== "paused" && <ListeningActions mode={core.mode} />}
+          {live && core.meetingState !== "paused" && <ListeningActions />}
           {!live && (
             <LinkButton onClick={() => void openMainWindow(core.summaryReady ? "history" : "home")}>
               {core.summaryReady ? "Open summary" : "Start a meeting"}
@@ -461,7 +425,7 @@ function Body() {
         </div>
       )}
 
-      {interviewer && <TopicsStrip topics={core.topics} suggestedNext={core.suggestedNextTopic} />}
+      <TopicsStrip topics={core.topics} suggestedNext={core.suggestedNextTopic} />
       <Pinned />
       <Ticker />
       <AskBox />

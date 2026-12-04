@@ -190,7 +190,7 @@ mod tests {
         let meeting = Meeting {
             id: "m".into(),
             title: "t".into(),
-            mode: Mode::Candidate,
+            mode: Mode::Interviewer,
             state: MeetingState::Active,
             started_at: 0,
             ended_at: None,

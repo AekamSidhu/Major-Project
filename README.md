@@ -8,13 +8,12 @@ detects questions and turns, understands what was said before (and, if you
 allow it, what is on your screen), and streams a useful suggestion into a small
 always-on-top HUD — so you never have to leave the meeting window.
 
-* **Candidate mode** — for the person answering: suggested answers with key
-  points, examples, clarifying questions, and questions you could ask back —
-  grounded in *your* notes, never invented history.
-* **Interviewer mode** — for the person asking: grounded follow-up questions
-  based on what the candidate actually said, with the reason for each, topic
-  coverage, duplicate avoidance and a post-interview summary. No scores, no
-  hiring recommendations — the human decides.
+OpenMeet assists the **interviewer**: grounded follow-up questions based on
+what the candidate actually said, with the reason for each, topic coverage,
+duplicate avoidance, an answer-integrity check and a post-interview summary.
+No scores, no hiring recommendations — the human decides. (An earlier
+Candidate mode, which suggested answers to the person being interviewed, has
+been removed.)
 
 OpenMeet is a copilot, not an autonomous participant: it never speaks into the
 meeting. It is **local-first** (local transcription, local LLMs, local OCR and
@@ -61,13 +60,13 @@ interview room (`local-ai/room`, branch `feature/interview-room`).
 * Transparent, frameless, always-on-top HUD that does not steal focus from the
   meeting app; draggable, resizable by content, per-display and per-app
   remembered positions, multi-monitor aware (DPI / scaling / orientation).
-* States: listening, thinking, question detected, streaming answer, follow-ups,
+* States: listening, thinking, follow-up questions, Ask OpenMeet responses,
   minimal HUD, paused, **PROCESSING STOPPED**.
 * Click-through mode, adjustable opacity / width / font size / density,
   dark & light themes, translucent and minimal modes, reduced motion.
-* Answer controls: regenerate, shorter, longer, more technical, simplify, give
-  example, show reasoning (a short rationale — never hidden chain-of-thought),
-  copy, pin, dismiss. Seven answer styles including STAR and step-by-step.
+* Controls on Ask OpenMeet responses: regenerate, shorter, longer, more
+  technical, simplify, give example, show reasoning (a short rationale — never
+  hidden chain-of-thought), copy, pin, dismiss. Seven response styles.
 * **Ask OpenMeet** anytime (`Ctrl/Cmd+Shift+A`) with the current meeting and
   screen context — works even without transcription.
 
@@ -156,7 +155,7 @@ Windows is the primary development platform and the only one verified on real ha
 
 Pre-built installers are published on the Releases page (Windows NSIS/MSI,
 macOS DMG, Linux deb/AppImage). On first launch, OpenMeet walks you through
-mode, AI provider, transcription, microphone, optional screen context and
+the AI provider, transcription, microphone, optional screen context and
 privacy settings.
 
 For fully local operation:
@@ -232,8 +231,8 @@ logs, dependency auditing in CI. Report vulnerabilities privately — see
 
 ## Roadmap
 
-**Phase 1** — Desktop overlay · audio · transcription · candidate mode ·
-interviewer mode *(this release)*
+**Phase 1** — Desktop overlay · audio · transcription · interviewer mode
+*(this release)*
 
 **Phase 2** — Screen context · local models · better retrieval *(screen
 context, OCR, local Whisper/LLM/embeddings and hybrid retrieval ship today;

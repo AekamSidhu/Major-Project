@@ -197,8 +197,8 @@ mod tests {
             assert_eq!(parse_enum::<SpeakerRole>(&name).unwrap(), role);
         }
         assert_eq!(
-            parse_enum::<DetectionMethod>("semantic").unwrap(),
-            DetectionMethod::Semantic
+            parse_enum::<DetectionMethod>("manual").unwrap(),
+            DetectionMethod::Manual
         );
         assert_eq!(
             parse_enum::<PrivacyRuleType>("domain").unwrap(),

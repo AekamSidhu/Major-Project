@@ -425,30 +425,16 @@ fn render_summary(summary: &str, max_tokens: usize) -> Option<String> {
 
 fn render_profile(ctx: &PromptContext, max_tokens: usize) -> Option<String> {
     let p = &ctx.profile;
-    let background = sanitize(p.background.trim());
     let role = sanitize(p.role_context.trim());
     let planned = p.planned_topic_list();
     let prefs = sanitize(p.custom_instructions.trim());
-    if background.is_empty() && role.is_empty() && planned.is_empty() && prefs.is_empty() {
+    if role.is_empty() && planned.is_empty() && prefs.is_empty() {
         return None;
     }
-    let background_label = match ctx.mode {
-        Mode::Candidate => {
-            "About the user, in their own words (the only source for personal facts such as employers, projects, metrics and skills):"
-        }
-        Mode::Interviewer => "The user's notes:",
-    };
-    let role_label = match ctx.mode {
-        Mode::Candidate => "Role / job description / meeting context:",
-        Mode::Interviewer => "Role being interviewed for / agenda:",
-    };
-    let render = |bg: &str, rl: &str, pr: &str| -> String {
+    let render = |rl: &str, pr: &str| -> String {
         let mut parts: Vec<String> = Vec::new();
-        if !bg.is_empty() {
-            parts.push(format!("{background_label}\n{bg}"));
-        }
         if !rl.is_empty() {
-            parts.push(format!("{role_label}\n{rl}"));
+            parts.push(format!("Role being interviewed for / agenda:\n{rl}"));
         }
         if !planned.is_empty() {
             let items: Vec<String> = planned
@@ -469,29 +455,23 @@ fn render_profile(ctx: &PromptContext, max_tokens: usize) -> Option<String> {
         }
         out
     };
-    let full = render(&background, &role, &prefs);
+    let full = render(&role, &prefs);
     if estimate_tokens(&full) <= max_tokens {
         return Some(full);
     }
-    // Shrink the free-text fields proportionally (background gets the most).
+    // Shrink the free-text fields proportionally.
     // The skeleton keeps the labels and tags of every non-empty field.
     let placeholder = |s: &str| if s.is_empty() { "" } else { "x" };
-    let skeleton = estimate_tokens(&render(
-        placeholder(&background),
-        placeholder(&role),
-        placeholder(&prefs),
-    ));
+    let skeleton = estimate_tokens(&render(placeholder(&role), placeholder(&prefs)));
     if skeleton + 12 + MIN_BLOCK_TOKENS > max_tokens {
         return None;
     }
     let room = max_tokens - skeleton - 12;
-    let bg_t = estimate_tokens(&background);
     let rl_t = estimate_tokens(&role);
     let pr_t = estimate_tokens(&prefs);
-    let total = (bg_t + rl_t + pr_t).max(1);
+    let total = (rl_t + pr_t).max(1);
     let share = |t: usize| (room * t / total).min(t);
     let out = render(
-        &truncate_to_tokens(&background, share(bg_t)),
         &truncate_to_tokens(&role, share(rl_t)),
         &truncate_to_tokens(&prefs, share(pr_t)),
     );
@@ -729,10 +709,8 @@ mod tests {
 
     fn rich_ctx() -> PromptContext {
         PromptContext {
-            mode: Mode::Candidate,
+            mode: Mode::Interviewer,
             profile: UserProfile {
-                background: "Backend engineer, 6 years. Built billing at Acme with Go and Kafka."
-                    .into(),
                 role_context: "Senior backend role at a payments company.".into(),
                 planned_topics: String::new(),
                 custom_instructions: "Prefer British spelling.".into(),
@@ -798,8 +776,8 @@ mod tests {
         assert!(out.contains("Workers"), "visible text rendered");
         assert!(out.contains("Architecture diagram"), "description rendered");
         assert!(out.contains("[02:05] You: Sure, this is our pipeline."));
-        // Candidate mode does not render asked questions by default.
-        assert!(!out.contains("<asked_questions>"));
+        // Asked questions are rendered (duplicate avoidance).
+        assert!(out.contains("<asked_questions>"));
         // Transcript is last (closest to the question).
         assert!(out.trim_end().ends_with("</transcript>"));
     }
@@ -840,7 +818,7 @@ mod tests {
             })
             .collect();
         ctx.long_term_summary = "word ".repeat(2000);
-        ctx.profile.background = "resume ".repeat(3000);
+        ctx.profile.role_context = "role ".repeat(3000);
         for budget in [200usize, 600, 1500, 3500] {
             let out = render_context(&ctx, budget);
             let used = estimate_tokens(&out);

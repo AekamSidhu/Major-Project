@@ -88,7 +88,6 @@ function MeetingList() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="truncate text-[0.9rem] font-medium text-fg">{m.title}</span>
-                      <Badge>{m.mode === "candidate" ? "Candidate" : "Interviewer"}</Badge>
                       {badge && <Badge tone={badge.tone}>{badge.label}</Badge>}
                       {m.hasSummary && <Badge tone="accent">Summary</Badge>}
                     </div>
@@ -203,8 +202,7 @@ function MeetingDetail({ meetingId }: { meetingId: string }) {
         title={m.title}
         description={
           <>
-            {formatDateTime(m.startedAt)} · {formatDuration(m.startedAt, m.endedAt)} ·{" "}
-            {m.mode === "candidate" ? "Candidate mode" : "Interviewer mode"}
+            {formatDateTime(m.startedAt)} · {formatDuration(m.startedAt, m.endedAt)}
             {!m.persisted && " · not saved to disk (retention: do not retain)"}
           </>
         }

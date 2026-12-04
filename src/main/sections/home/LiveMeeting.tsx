@@ -252,20 +252,15 @@ function QuestionItem({
   q,
   mode,
   startedAt,
-  onSuggest,
-  busy,
 }: {
   q: DetectedQuestion;
   mode: Mode;
   startedAt: number;
-  onSuggest: ((q: DetectedQuestion) => void) | null;
-  busy: boolean;
 }) {
   return (
     <li className="om-fade-in relative px-5 py-3 transition-colors hover:bg-surface-2/60">
       <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.74rem] text-muted">
         <Badge tone="accent">{categoryLabel(q.category)}</Badge>
-        {q.requiresResponse && mode === "candidate" && <Badge tone="warn">Needs your answer</Badge>}
         <span>{speakerLabel(q.speakerRole, mode)}</span>
         <span className="tabular-nums">{formatOffset(segmentOffset(q.detectedAt, startedAt))}</span>
       </div>
@@ -276,18 +271,6 @@ function QuestionItem({
             <li key={i}>{p}</li>
           ))}
         </ul>
-      )}
-      {onSuggest && (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="mt-1 -ml-2"
-          disabled={busy}
-          onClick={() => onSuggest(q)}
-        >
-          <Icon name="sparkle" className="size-3.5" />
-          Suggest answer in overlay
-        </Button>
       )}
     </li>
   );
@@ -396,10 +379,6 @@ export function LiveMeeting({ live, settings }: { live: LiveState; settings: Set
         setOverlayVisible(await api.overlayToggle());
       }
     });
-  const suggest = async (q: DetectedQuestion) => {
-    const ok = await run("assist", () => api.generateAnswer({ question: q.question, style: null }));
-    if (ok) notify("info", "The suggested answer is streaming in the overlay.");
-  };
   const followups = async () => {
     const ok = await run("assist", () => api.generateFollowups());
     if (ok) notify("info", "Follow-up questions are streaming in the overlay.");
@@ -564,21 +543,12 @@ export function LiveMeeting({ live, settings }: { live: LiveState; settings: Set
             </p>
             {questions.length === 0 ? (
               <p className="px-5 py-4 text-[0.82rem] text-muted">
-                {mode === "candidate"
-                  ? "Questions you’re asked will appear here."
-                  : "Questions detected in the conversation will appear here."}
+                Questions detected in the conversation will appear here.
               </p>
             ) : (
               <ul className="divide-y divide-border">
                 {questions.map((q) => (
-                  <QuestionItem
-                    key={q.id}
-                    q={q}
-                    mode={mode}
-                    startedAt={meeting.startedAt}
-                    busy={busy === "assist" || state !== "active"}
-                    onSuggest={mode === "candidate" ? (x) => void suggest(x) : null}
-                  />
+                  <QuestionItem key={q.id} q={q} mode={mode} startedAt={meeting.startedAt} />
                 ))}
               </ul>
             )}

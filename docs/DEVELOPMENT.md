@@ -105,14 +105,14 @@ __CxxFrameHandler3`). Testing the libraries and the app in two runs avoids it.
 ### Live test with local models
 
 `crates/openmeet-engine/tests/live.rs` runs the real pipeline — recorded
-speech → VAD → local AI sidecar (Whisper) → question detection → Ollama →
+speech of a candidate answer → VAD → local AI sidecar (Whisper) → Ollama →
 follow-ups → summary — with no mocks. It is ignored by default. Start Ollama
-(with `llama3.2`) and the sidecar, record two 16 kHz mono WAV files (a spoken
-rate-limiter question and a spoken candidate answer; on Windows,
-`System.Speech.Synthesis.SpeechSynthesizer` can generate them), then:
+(with `llama3.2`) and the sidecar, record a 16 kHz mono WAV file (a spoken
+candidate answer about Redis; on Windows,
+`System.Speech.Synthesis.SpeechSynthesizer` can generate it), then:
 
 ```bash
-OPENMEET_LIVE_QUESTION_WAV=question.wav OPENMEET_LIVE_ANSWER_WAV=answer.wav   cargo test -p openmeet-engine --test live -- --ignored --nocapture
+OPENMEET_LIVE_ANSWER_WAV=answer.wav cargo test -p openmeet-engine --test live -- --ignored --nocapture
 ```
 
 It prints stage timings and the suggested follow-ups.
@@ -134,7 +134,7 @@ They print counts and sizes only, never content.
 
 Settings → General → **Developer mode** (on by default in debug builds) adds:
 
-* Diagnostics → **Developer tools**: simulate an incoming question, a
+* Diagnostics → **Developer tools**: simulate a
   transcript line from any speaker, a candidate answer, a screen change, a
   forced AI response, an AI failure and network latency — everything needed to
   develop the overlay without joining a meeting. Simulated AI responses swap in

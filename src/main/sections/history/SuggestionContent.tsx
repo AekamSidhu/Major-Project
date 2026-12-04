@@ -10,13 +10,7 @@ function Label({ children }: { children: ReactNode }) {
 export function SuggestionContent({ content }: { content: string }) {
   const a = useMemo(() => parseAnswer(content), [content]);
   const hasAny =
-    a.answer ||
-    a.structure.length ||
-    a.keyPoints.length ||
-    a.example ||
-    a.followUp ||
-    a.caveat ||
-    a.clarify.length;
+    a.answer || a.structure.length || a.keyPoints.length || a.example || a.followUp || a.caveat;
   if (!hasAny && !a.preamble) {
     return <p className="text-[0.82rem] text-muted italic">No text was generated.</p>;
   }
@@ -35,18 +29,8 @@ export function SuggestionContent({ content }: { content: string }) {
       )}
       {a.answer && (
         <div>
-          <Label>Suggested answer</Label>
+          <Label>Answer</Label>
           <p className="whitespace-pre-line">{a.answer}</p>
-        </div>
-      )}
-      {a.clarify.length > 0 && (
-        <div>
-          <Label>Clarifying questions</Label>
-          <ul className="list-disc space-y-0.5 pl-5 marker:text-muted">
-            {a.clarify.map((s, i) => (
-              <li key={i}>{s}</li>
-            ))}
-          </ul>
         </div>
       )}
       {a.keyPoints.length > 0 && (

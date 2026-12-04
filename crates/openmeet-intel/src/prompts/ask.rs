@@ -17,18 +17,12 @@ pub const VERSION: u32 = 1;
 
 fn rules(mode: Mode) -> String {
     let people_rule = match mode {
-        Mode::Candidate => {
-            "4. Voice — when the user asks what to say about their own experience, speak as the \
-             user (\"I …\") only for facts grounded in <profile> or the transcript; otherwise use \
-             bracketed placeholders such as [your project] and add the caveat."
-        }
         Mode::Interviewer => {
             "4. Neutrality — you may summarize what the candidate said and point out what is still \
              unclear, but never evaluate the person."
         }
     };
     let neutrality = match mode {
-        Mode::Candidate => String::new(),
         Mode::Interviewer => format!("   {NON_EVALUATIVE_RULE}\n"),
     };
     format!(

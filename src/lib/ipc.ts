@@ -23,7 +23,6 @@ import type {
   EngineSnapshot,
   ExportRequest,
   ExportResult,
-  GenerateAnswerRequest,
   LocalAiStatus,
   Meeting,
   MeetingAppInfo,
@@ -32,7 +31,6 @@ import type {
   MeetingRecord,
   MeetingState,
   MeetingSummary,
-  Mode,
   OverlayPosition,
   PrivacyRule,
   PrivacyRuleType,
@@ -118,19 +116,15 @@ export const api = {
   focusMeetingApp: (windowId: string) => invoke<void>("focus_meeting_app", { windowId }),
 
   // Assistant ---------------------------------------------------------------
-  /** Returns the request id rendered in the overlay's primary slot. */
-  generateAnswer: (request: GenerateAnswerRequest) =>
-    invoke<string>("generate_answer", { request }),
   generateFollowups: () => invoke<string>("generate_followups"),
+  /** Returns the request id rendered in the overlay's primary slot. */
   askOpenMeet: (prompt: string) => invoke<string>("ask_openmeet", { prompt }),
-  clarifyQuestion: () => invoke<string>("clarify_question"),
   refineAnswer: (requestId: string, refinement: Refinement) =>
     invoke<string>("refine_answer", { requestId, refinement }),
   cancelRequest: (requestId: string) => invoke<void>("cancel_request", { requestId }),
   dismissSuggestion: (requestId: string) => invoke<void>("dismiss_suggestion", { requestId }),
   pinSuggestion: (requestId: string, pinned: boolean) =>
     invoke<void>("pin_suggestion", { requestId, pinned }),
-  setMode: (mode: Mode) => invoke<void>("set_mode", { mode }),
   setAnswerStyle: (style: AnswerStyle) => invoke<void>("set_answer_style", { style }),
 
   // Overlay window -----------------------------------------------------------

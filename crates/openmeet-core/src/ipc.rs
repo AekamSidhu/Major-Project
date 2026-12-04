@@ -181,16 +181,6 @@ pub struct StartMeetingRequest {
     pub focus_app_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct GenerateAnswerRequest {
-    /// Explicit question; defaults to the latest detected question or the
-    /// recent conversation.
-    pub question: Option<String>,
-    pub style: Option<AnswerStyle>,
-}
-
 /// Snapshot of the in-flight / latest primary request for UI hydration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -239,9 +229,7 @@ pub struct EngineSnapshot {
 pub enum SimulationAction {
     /// A final transcript line from the given speaker.
     Transcript { speaker: SpeakerRole, text: String },
-    /// A question from the remote participant (candidate mode).
-    Question { text: String },
-    /// A candidate answer from the remote participant (interviewer mode).
+    /// A finished answer from the candidate (the remote participant).
     CandidateAnswer { text: String },
     /// A screen change with the given content.
     ScreenChange {

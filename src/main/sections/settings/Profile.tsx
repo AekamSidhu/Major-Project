@@ -20,31 +20,13 @@ export function ProfileSection() {
         description="Stored only on this device and sent to your AI provider as part of each request."
       />
       <Banner tone="accent" title="Suggestions use only what you provide">
-        In candidate mode, suggested answers use facts from here and from the conversation. OpenMeet
-        never invents employers, projects, numbers or achievements; where a personal example is
-        needed, it shows a placeholder for you to fill in.
+        Follow-up questions and Ask OpenMeet use what you write here and what was said in the
+        interview. OpenMeet never scores candidates or makes hiring recommendations.
       </Banner>
-      <Section title="Candidate mode">
-        <TextAreaSetting
-          label="Background"
-          description="Your resume or notes in your own words: roles, projects, technologies, results you can talk about."
-          value={p.background}
-          maxLength={20000}
-          rows={10}
-          placeholder={
-            "e.g. 6 years backend engineering. At Acme I led the migration of the billing service to Kafka (cut p99 latency from 900 ms to 120 ms)…"
-          }
-          onCommit={(v) =>
-            saveSettings((d) => {
-              d.profile.background = v;
-            })
-          }
-        />
-      </Section>
-      <Section title="Both modes">
+      <Section title="Interview context">
         <TextAreaSetting
           label="Role, job description or agenda"
-          description="The position you're interviewing for (or hiring for), or the meeting's agenda."
+          description="The position you're hiring for, or the interview's agenda."
           value={p.roleContext}
           maxLength={10000}
           rows={6}
@@ -56,7 +38,7 @@ export function ProfileSection() {
         />
         <TextAreaSetting
           label="Custom instructions"
-          description="Standing preferences for every suggestion, e.g. “Prefer Go examples” or “Keep answers under 60 seconds spoken”."
+          description="Standing preferences for every suggestion, e.g. “Prefer Go examples” or “Ask about trade-offs”."
           value={p.customInstructions}
           maxLength={4000}
           rows={4}
@@ -67,7 +49,7 @@ export function ProfileSection() {
           }
         />
       </Section>
-      <Section title="Interviewer mode">
+      <Section title="Interview plan">
         <TextAreaSetting
           label="Planned topics"
           description="One per line. They appear in the overlay's topic tracker, and uncovered ones are suggested as the next area."

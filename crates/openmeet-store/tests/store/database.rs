@@ -104,7 +104,7 @@ fn reopening_is_idempotent_and_keeps_all_data() {
         mode: Mode::Interviewer,
         ..Settings::default()
     };
-    settings.profile.background = secret("Ten years of distributed systems");
+    settings.profile.custom_instructions = secret("Ten years of distributed systems");
     let rule = privacy_rule("r1", PrivacyRuleType::Application, "KeePassXC", NOW);
     let expected = {
         let db = open_file_db(dir.path());

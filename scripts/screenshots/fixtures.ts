@@ -18,9 +18,9 @@ import defaults from "./default-settings.json";
 /** The demo meeting started a few minutes before the screenshot. */
 const T0 = Date.now() - 6 * 60_000 - 42_000;
 
-export function settings(mode: "candidate" | "interviewer", overlayMaxHeight = 560): Settings {
+export function settings(overlayMaxHeight = 560): Settings {
   const s = structuredClone(defaults) as unknown as Settings;
-  s.mode = mode;
+  s.mode = "interviewer";
   s.general.onboardingComplete = true;
   s.general.developerMode = false;
   s.audio.systemAudioEnabled = true;
@@ -31,11 +31,11 @@ export function settings(mode: "candidate" | "interviewer", overlayMaxHeight = 5
   return s;
 }
 
-function meeting(mode: "candidate" | "interviewer", title: string): Meeting {
+function meeting(title: string): Meeting {
   return {
     id: "demo-meeting",
     title,
-    mode,
+    mode: "interviewer",
     state: "active",
     startedAt: T0,
     endedAt: null,
@@ -86,54 +86,6 @@ const BASE_SNAPSHOT: Omit<EngineSnapshot, "meeting" | "mode"> = {
   demoRunning: true,
   processingStopped: false,
 };
-
-// --- Candidate: URL shortener ------------------------------------------------
-
-export const URL_SHORTENER_ANSWER = `[[STRUCTURE]]
-1. Requirements
-2. API design
-3. Short-code generation
-4. Storage
-5. Caching
-6. Scaling
-[[ANSWER]]
-I'd start by clarifying the expected scale — new links per day versus redirects per second, since reads usually dominate by 100 to 1. Then a tiny API: POST to create a short link, GET on the code to redirect with a 301 or 302. For codes I'd encode a unique ID in base62, store code-to-URL mappings in a key-value store, and put a cache in front because popular links get hit constantly.
-[[KEY_POINTS]]
-- Reads dominate: optimize the redirect path first
-- Base62 of a unique ID avoids collisions by construction
-- Cache hot links close to users; the store stays simple
-- Plan for abuse: rate limits and malicious URL checks
-[[EXAMPLE]]
-At 100 million new links a month, 7 base62 characters give about 3.5 trillion codes — decades of headroom.
-[[FOLLOW_UP]]
-What read and write volumes should I design for?
-[[BASIS]]
-Suggested framing: standard URL-shortener design; the numbers are illustrative assumptions.
-`;
-
-export function candidateSnapshot(): EngineSnapshot {
-  return {
-    ...BASE_SNAPSHOT,
-    meeting: meeting("candidate", "Demo: System design interview"),
-    mode: "candidate",
-    transcript: [
-      seg("remote", "Hi, thanks for joining! To get started, could you give me a quick overview of your background?", 2),
-      seg("user", "Sure. I'm a backend engineer, and for the last few years I've mostly worked on APIs and data pipelines.", 9),
-      seg("remote", "Great. Let's do a design exercise. How would you design a URL shortener?", 21),
-    ],
-    active: {
-      requestId: "req-url",
-      kind: "candidate_answer",
-      slot: "primary",
-      state: "complete",
-      questionText: "How would you design a URL shortener?",
-      category: "system_design",
-      style: "concise",
-      text: URL_SHORTENER_ANSWER,
-      error: null,
-    },
-  };
-}
 
 // --- Interviewer: rate limiter -------------------------------------------------
 
@@ -199,7 +151,7 @@ const RATE_LIMITER_QUESTION: DetectedQuestion = {
 export function interviewerSnapshot(): EngineSnapshot {
   return {
     ...BASE_SNAPSHOT,
-    meeting: meeting("interviewer", "Demo: Rate limiter deep-dive"),
+    meeting: meeting("Demo: Rate limiter deep-dive"),
     mode: "interviewer",
     transcript: [
       seg("user", "Thanks for taking the time today. Let's start with a design question: how would you design a rate limiter for a public API?", 3),

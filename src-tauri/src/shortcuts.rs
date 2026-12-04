@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use openmeet_core::events::NoticeLevel;
-use openmeet_core::ipc::{GenerateAnswerRequest, ShortcutStatus, UiCommand};
+use openmeet_core::ipc::{ShortcutStatus, UiCommand};
 use openmeet_core::settings::{ShortcutAction, ShortcutSettings, normalize_accelerator};
 use openmeet_core::types::MeetingState;
 use parking_lot::Mutex;
@@ -169,13 +169,6 @@ pub fn dispatch(app: &AppHandle, action: ShortcutAction) {
                 state.overlay.toggle(&settings.overlay);
                 Ok(())
             }
-            ShortcutAction::GenerateAnswer => {
-                state.overlay.show(&settings.overlay);
-                state
-                    .engine
-                    .generate_answer(GenerateAnswerRequest::default())
-                    .map(|_| ())
-            }
             ShortcutAction::GenerateFollowups => {
                 state.overlay.show(&settings.overlay);
                 state.engine.generate_followups().map(|_| ())
@@ -184,11 +177,6 @@ pub fn dispatch(app: &AppHandle, action: ShortcutAction) {
                 state.overlay.show(&settings.overlay);
                 state.overlay.begin_input();
                 windows::emit_ui_to(&state.app, windows::OVERLAY, UiCommand::FocusAsk);
-                Ok(())
-            }
-            ShortcutAction::ToggleMode => {
-                let mode = state.engine.toggle_mode();
-                let _ = state.modify_settings(|s| s.mode = mode).await;
                 Ok(())
             }
             ShortcutAction::ToggleClickThrough => {

@@ -1,17 +1,16 @@
-//! Live end-to-end test against real local services: recorded speech → VAD →
-//! local AI sidecar (Whisper) → question detection → Ollama → overlay
-//! events, then interviewer follow-ups and the meeting summary.
+//! Live end-to-end test against real local services: a recorded candidate
+//! answer → VAD → local AI sidecar (Whisper) → Ollama → interviewer
+//! follow-ups, then the meeting summary.
 //!
 //! Ignored by default. Needs Ollama serving `llama3.2`, the local AI sidecar
-//! on 127.0.0.1:8765 and two 16 kHz mono 16-bit WAV files:
+//! on 127.0.0.1:8765 and a 16 kHz mono 16-bit WAV file:
 //!
 //! ```text
-//! OPENMEET_LIVE_QUESTION_WAV=question.wav   # asks how to design a rate limiter
 //! OPENMEET_LIVE_ANSWER_WAV=answer.wav       # a candidate answer about Redis
 //! cargo test -p openmeet-engine --test live -- --ignored --nocapture
 //! ```
 //!
-//! Output is limited to timings and sizes plus the recognized question.
+//! Output is limited to timings and sizes.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -137,8 +136,6 @@ const SLOW: Duration = Duration::from_secs(240);
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs Ollama (llama3.2), the local AI sidecar and WAV files"]
 async fn live_local_pipeline() {
-    let question_wav =
-        std::env::var("OPENMEET_LIVE_QUESTION_WAV").expect("OPENMEET_LIVE_QUESTION_WAV");
     let answer_wav = std::env::var("OPENMEET_LIVE_ANSWER_WAV").expect("OPENMEET_LIVE_ANSWER_WAV");
 
     let mut settings = Settings::default();
@@ -177,10 +174,9 @@ async fn live_local_pipeline() {
         tokio::runtime::Handle::current(),
     );
 
-    // --- Candidate mode: spoken question → suggested answer ----------------
     let meeting = engine
         .start_meeting(StartMeetingRequest {
-            mode: Mode::Candidate,
+            mode: Mode::Interviewer,
             title: Some("Live test".into()),
             microphone: false,
             system_audio: true,
@@ -189,64 +185,7 @@ async fn live_local_pipeline() {
         })
         .await
         .expect("start meeting");
-    let t0 = Instant::now();
-    push_speech(&engine, &read_wav(&question_wav));
-
-    let ev = sink
-        .wait_for(SLOW, |e| matches!(e, MeetingEvent::TranscriptFinal { .. }))
-        .await
-        .unwrap_or_else(|| panic!("no transcript; failures: {:?}", sink.failures()));
-    let MeetingEvent::TranscriptFinal { segment } = ev else {
-        unreachable!()
-    };
-    println!("transcript after {:?}: {:?}", t0.elapsed(), segment.text);
-    let heard = segment.text.to_lowercase();
-    assert!(
-        heard.contains("rate") && heard.contains("api"),
-        "unexpected transcript"
-    );
-
-    let ev = sink
-        .wait_for(SLOW, |e| matches!(e, MeetingEvent::QuestionDetected { .. }))
-        .await
-        .expect("question detected");
-    let MeetingEvent::QuestionDetected { question } = ev else {
-        unreachable!()
-    };
-    println!(
-        "question after {:?}: category={:?} method={:?}",
-        t0.elapsed(),
-        question.category,
-        question.method
-    );
-    assert!(question.requires_response);
-
-    let first = sink
-        .wait_for(SLOW, |e| matches!(e, MeetingEvent::AnswerDelta { .. }))
-        .await
-        .unwrap_or_else(|| panic!("no answer tokens; failures: {:?}", sink.failures()));
-    drop(first);
-    println!("first answer token after {:?}", t0.elapsed());
-    let ev = sink
-        .wait_for(SLOW, |e| matches!(e, MeetingEvent::AnswerComplete { .. }))
-        .await
-        .unwrap_or_else(|| panic!("answer did not complete; failures: {:?}", sink.failures()));
-    let MeetingEvent::AnswerComplete { suggestion, .. } = ev else {
-        unreachable!()
-    };
-    println!(
-        "answer complete after {:?}: {} chars, sectioned={}",
-        t0.elapsed(),
-        suggestion.content.len(),
-        suggestion.content.contains("[[ANSWER]]")
-    );
-    assert!(
-        suggestion.content.contains("[[ANSWER]]"),
-        "the model followed the answer format"
-    );
-
-    // --- Interviewer mode: spoken candidate answer → follow-ups --------------
-    engine.set_mode(Mode::Interviewer);
+    // --- Spoken candidate answer → follow-ups ------------------------------
     let t1 = Instant::now();
     push_speech(&engine, &read_wav(&answer_wav));
     let ev = sink

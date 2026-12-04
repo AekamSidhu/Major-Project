@@ -1,16 +1,13 @@
-// Content cards of the overlay: the primary answer card (candidate answers,
-// Ask OpenMeet, refinements, clarifications), interviewer follow-ups and the
-// topic tracker.
+// Content cards of the overlay: the primary card (Ask OpenMeet and its
+// refinements), interviewer follow-ups and the topic tracker.
 
 import { useMemo, useState } from "react";
-import type { AnswerStyle, FollowUpQuestion, Refinement, Topic } from "@/bindings";
+import type { FollowUpQuestion, Refinement, Topic } from "@/bindings";
 import { answerToPlainText, parseAnswer, type ParsedAnswer } from "@/lib/answer";
 import { categoryLabel } from "@/lib/format";
 import {
-  chooseStyle,
   copyText,
   dismiss,
-  generateAnswer,
   generateFollowups,
   openMainWindow,
   refine,
@@ -27,16 +24,6 @@ import {
 } from "./state";
 import { ActionButton, ChipButton, Dot, IconButton, LinkButton, SectionLabel, Tag, cx } from "./ui";
 import { useHotkey, withHotkey } from "./hooks";
-
-const STYLES: ReadonlyArray<{ value: AnswerStyle; label: string }> = [
-  { value: "concise", label: "Concise" },
-  { value: "detailed", label: "Detailed" },
-  { value: "technical", label: "Technical" },
-  { value: "simple", label: "Simple" },
-  { value: "star", label: "STAR" },
-  { value: "example_driven", label: "Example" },
-  { value: "step_by_step", label: "Steps" },
-];
 
 const REFINEMENTS: ReadonlyArray<{ value: Refinement; label: string; title: string }> = [
   { value: "shorter", label: "Shorter", title: "Make the answer shorter" },
@@ -79,8 +66,6 @@ function headerFor(p: PrimaryRequest): { label: string; text: string | null } {
   switch (p.kind) {
     case "ask_ai":
       return { label: "Ask OpenMeet", text: p.questionText };
-    case "clarification":
-      return { label: "Clarify the question", text: p.questionText };
     case "refinement":
       return {
         label: p.refinement ? `${REFINEMENT_LABEL[p.refinement]} answer` : "Refined answer",
@@ -125,7 +110,7 @@ function Sections({ a, streaming }: { a: ParsedAnswer; streaming: boolean }) {
       )}
       {(a.answer || (streaming && a.current === "answer")) && (
         <div>
-          <SectionLabel>Suggested answer</SectionLabel>
+          <SectionLabel>Answer</SectionLabel>
           <p
             className={cx(
               "mt-1 text-[0.92rem] leading-relaxed whitespace-pre-wrap text-fg",
@@ -134,23 +119,6 @@ function Sections({ a, streaming }: { a: ParsedAnswer; streaming: boolean }) {
           >
             {a.answer}
           </p>
-        </div>
-      )}
-      {a.clarify.length > 0 && (
-        <div>
-          <SectionLabel>Clarifying questions</SectionLabel>
-          <ul className="mt-1 space-y-0.5 text-[0.86rem] text-fg-soft">
-            {a.clarify.map((c, i) => (
-              <li key={i} className="flex gap-1.5">
-                <span aria-hidden className="mt-[0.55em] size-1 shrink-0 rounded-full bg-accent" />
-                <span
-                  className={cx(caretOn("clarify") && i === a.clarify.length - 1 && "om-caret")}
-                >
-                  {c}
-                </span>
-              </li>
-            ))}
-          </ul>
         </div>
       )}
       {a.keyPoints.length > 0 && (
@@ -218,22 +186,13 @@ function Sections({ a, streaming }: { a: ParsedAnswer; streaming: boolean }) {
   );
 }
 
-export function PrimaryCard({
-  p,
-  style,
-  mode,
-}: {
-  p: PrimaryRequest;
-  style: AnswerStyle;
-  mode: "candidate" | "interviewer";
-}) {
+export function PrimaryCard({ p }: { p: PrimaryRequest }) {
   const parsed = useMemo(() => parseAnswer(p.text), [p.text]);
   const [copied, copy] = useCopied();
   const running = isRunning(p.state);
   const thinking = isThinking(p.state) && !p.text.trim();
   const header = headerFor(p);
   const canRefine = p.state === "complete" && !!p.text.trim();
-  const regenerateKey = useHotkey("generate_answer");
 
   return (
     <section
@@ -244,9 +203,7 @@ export function PrimaryCard({
         <SectionLabel>{header.label}</SectionLabel>
         {header.text && (
           <p className="mt-0.5 text-[0.88rem] leading-snug font-medium text-fg">
-            {p.kind === "candidate_answer" || p.kind === "refinement"
-              ? `“${header.text}”`
-              : header.text}
+            {p.kind === "refinement" ? `“${header.text}”` : header.text}
           </p>
         )}
       </div>
@@ -286,7 +243,7 @@ export function PrimaryCard({
           >
             <ChipButton
               disabled={running}
-              title={withHotkey("Regenerate", regenerateKey)}
+              title="Regenerate"
               onClick={() => void refine(p.requestId, "regenerate")}
             >
               <RefreshIcon /> Regenerate
@@ -303,24 +260,7 @@ export function PrimaryCard({
             ))}
           </div>
           <div className="flex items-center justify-between gap-2">
-            {mode === "candidate" && (p.kind === "candidate_answer" || p.kind === "refinement") ? (
-              <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Answer style">
-                {STYLES.map((s) => (
-                  <ChipButton
-                    key={s.value}
-                    role="radio"
-                    aria-checked={style === s.value}
-                    active={style === s.value}
-                    disabled={running}
-                    onClick={() => void chooseStyle(s.value, p)}
-                  >
-                    {s.label}
-                  </ChipButton>
-                ))}
-              </div>
-            ) : (
-              <span />
-            )}
+            <span />
             <div className="flex shrink-0 items-center">
               <IconButton
                 label={copied ? "Copied" : "Copy answer"}
@@ -490,26 +430,16 @@ export function TopicsStrip({
 }
 
 /** Empty state while listening, with manual triggers (spec §93). */
-export function ListeningActions({ mode }: { mode: "candidate" | "interviewer" }) {
-  const answerKey = useHotkey("generate_answer");
+export function ListeningActions() {
   const followKey = useHotkey("generate_followups");
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {mode === "candidate" ? (
-        <ActionButton
-          title={withHotkey("Answer the latest question", answerKey)}
-          onClick={() => void generateAnswer(null)}
-        >
-          Answer latest question
-        </ActionButton>
-      ) : (
-        <ActionButton
-          title={withHotkey("Suggest follow-ups for the latest answer", followKey)}
-          onClick={() => void generateFollowups()}
-        >
-          Suggest follow-ups
-        </ActionButton>
-      )}
+      <ActionButton
+        title={withHotkey("Suggest follow-ups for the latest answer", followKey)}
+        onClick={() => void generateFollowups()}
+      >
+        Suggest follow-ups
+      </ActionButton>
     </div>
   );
 }

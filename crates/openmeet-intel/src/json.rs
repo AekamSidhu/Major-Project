@@ -180,37 +180,6 @@ pub(crate) fn get_str(obj: &Map<String, Value>, keys: &[&str]) -> Option<String>
     if s.is_empty() { None } else { Some(s) }
 }
 
-/// Boolean field; accepts `true`, `"yes"`, `"true"`, `1`, …
-pub(crate) fn get_bool(obj: &Map<String, Value>, keys: &[&str]) -> Option<bool> {
-    match get(obj, keys)? {
-        Value::Bool(b) => Some(*b),
-        Value::Number(n) => n.as_f64().map(|f| f != 0.0),
-        Value::String(s) => match s.trim().to_ascii_lowercase().as_str() {
-            "true" | "yes" | "y" | "1" => Some(true),
-            "false" | "no" | "n" | "0" => Some(false),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// Numeric field; accepts numbers, numeric strings and percentages.
-pub(crate) fn get_f32(obj: &Map<String, Value>, keys: &[&str]) -> Option<f32> {
-    match get(obj, keys)? {
-        Value::Number(n) => n.as_f64().map(|f| f as f32),
-        Value::String(s) => {
-            let t = s.trim();
-            if let Some(p) = t.strip_suffix('%') {
-                p.trim().parse::<f32>().ok().map(|f| f / 100.0)
-            } else {
-                t.parse::<f32>().ok()
-            }
-        }
-        _ => None,
-    }
-    .filter(|f| f.is_finite())
-}
-
 /// List of strings. Accepts an array of strings, an array of objects (their
 /// `text` / `question` / `name` / `item` field) or a single newline / bullet
 /// separated string.
@@ -274,17 +243,15 @@ mod tests {
     fn repairs_trailing_commas() {
         let obj = first_json_object("{\"a\": [1, 2,], \"b\": true,}").unwrap();
         assert_eq!(obj["a"].as_array().unwrap().len(), 2);
-        assert_eq!(get_bool(&obj, &["b"]), Some(true));
+        assert_eq!(obj["b"], true);
     }
 
     #[test]
     fn lenient_keys_and_values() {
         let obj = first_json_object(
-            "{\"is_question\": \"yes\", \"Confidence\": \"85%\", \"items\": \"- a\\n- b\"}",
+            "{\"Items\": \"- a\\n- b\"}",
         )
         .unwrap();
-        assert_eq!(get_bool(&obj, &["isQuestion"]), Some(true));
-        assert!((get_f32(&obj, &["confidence"]).unwrap() - 0.85).abs() < 1e-6);
         assert_eq!(get_str_list(&obj, &["items"]), vec!["a", "b"]);
     }
 

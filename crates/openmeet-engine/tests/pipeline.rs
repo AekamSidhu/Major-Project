@@ -7,7 +7,7 @@ use std::time::Duration;
 use openmeet_core::audio::{AudioFrame, PIPELINE_SAMPLE_RATE};
 use openmeet_core::events::{EventSink, MeetingEvent};
 use openmeet_core::ids::now_ms;
-use openmeet_core::ipc::{GenerateAnswerRequest, SimulationAction, StartMeetingRequest};
+use openmeet_core::ipc::{SimulationAction, StartMeetingRequest};
 use openmeet_core::providers::{OcrEngine, ProviderSet};
 use openmeet_core::settings::{RetentionPolicy, Settings};
 use openmeet_core::store::{MeetingStore, MemoryStore};
@@ -72,7 +72,6 @@ struct Harness {
 
 fn settings() -> Settings {
     let mut s = Settings::default();
-    s.assistant.semantic_detection = false;
     s.assistant.turn_end_silence_ms = 400;
     s.assistant.followup_min_words = 8;
     s.privacy.retention = RetentionPolicy::SevenDays;
@@ -131,11 +130,11 @@ fn is_complete(e: &MeetingEvent) -> bool {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn audio_to_overlay_pipeline_with_mock_providers() {
-    // audio -> VAD -> mock transcription -> question detection -> context ->
-    // mock LLM -> overlay events.
+    // audio -> VAD -> mock transcription -> candidate turn -> context ->
+    // mock LLM -> follow-up events.
     let h = harness_with(settings(), |llm| {
         let transcriber = Arc::new(MockTranscriber::new(vec![
-            "How would you design a rate limiter for our public API?".into(),
+            "I would keep a token bucket per API key in Redis and check it in the gateway.".into(),
         ]));
         ProviderSet {
             llm: Some(Arc::new(llm.clone())),
@@ -144,7 +143,7 @@ async fn audio_to_overlay_pipeline_with_mock_providers() {
         }
     });
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Interviewer))
         .await
         .unwrap();
 
@@ -178,43 +177,36 @@ async fn audio_to_overlay_pipeline_with_mock_providers() {
             .collect(),
     );
 
-    let q = h
+    let fin = h
         .sink
-        .wait_for(WAIT, |e| matches!(e, MeetingEvent::QuestionDetected { .. }))
+        .wait_for(WAIT, |e| matches!(e, MeetingEvent::TranscriptFinal { .. }))
         .await
-        .expect("question detected from audio");
-    let MeetingEvent::QuestionDetected { question } = q else {
+        .expect("speech transcribed from audio");
+    let MeetingEvent::TranscriptFinal { segment } = fin else {
         unreachable!()
     };
-    assert!(question.question.to_lowercase().contains("rate limiter"));
-    assert_eq!(question.speaker_role, SpeakerRole::Remote);
-    assert!(question.requires_response);
+    assert!(segment.text.to_lowercase().contains("redis"));
+    assert_eq!(segment.speaker_role, SpeakerRole::Remote);
 
-    let done = h
+    let ev = h
         .sink
-        .wait_for(WAIT, is_complete)
+        .wait_for(WAIT, |e| {
+            matches!(e, MeetingEvent::FollowupsReady { done: true, .. })
+        })
         .await
-        .expect("answer completed");
-    let MeetingEvent::AnswerComplete { suggestion, .. } = done else {
+        .expect("follow-ups after the candidate's spoken answer");
+    let MeetingEvent::FollowupsReady { questions, .. } = ev else {
         unreachable!()
     };
-    assert_eq!(suggestion.kind, SuggestionKind::Answer);
-    assert!(!suggestion.content.trim().is_empty());
-    assert!(h.sink.count("ANSWER_DELTA") > 0, "answer must stream");
-    assert!(h.sink.count("TRANSCRIPT_FINAL") >= 1);
+    assert!(!questions.is_empty());
 
-    // The LLM saw the question with the meeting context.
+    // The LLM saw the candidate's words.
     let reqs = h.llm.requests();
-    let answer_req = reqs
+    let followup_req = reqs
         .iter()
-        .find(|r| r.kind == RequestKind::CandidateAnswer)
-        .expect("candidate answer request");
-    assert!(
-        answer_req.messages[0]
-            .content
-            .to_lowercase()
-            .contains("rate limiter")
-    );
+        .find(|r| r.kind == RequestKind::InterviewerFollowups)
+        .expect("follow-up request");
+    assert!(followup_req.messages[0].content.contains("Redis"));
 
     // Latency diagnostics were recorded for each stage of the pipeline.
     let stages: Vec<LatencyStage> = h.engine.latency_stats().iter().map(|s| s.stage).collect();
@@ -323,17 +315,15 @@ async fn duplicate_followups_are_filtered() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn newer_question_cancels_stale_answer() {
+async fn newer_request_cancels_stale_one() {
     let h = harness();
     h.llm.set_first_token_latency_ms(400);
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Interviewer))
         .await
         .unwrap();
     h.engine
-        .simulate(SimulationAction::Question {
-            text: "How did you design the billing system?".into(),
-        })
+        .ask("How might the candidate have designed the billing system?".into())
         .unwrap();
     let first = h
         .sink
@@ -345,9 +335,7 @@ async fn newer_question_cancels_stale_answer() {
     };
     tokio::time::sleep(Duration::from_millis(100)).await;
     h.engine
-        .simulate(SimulationAction::Question {
-            text: "What database did you choose and why?".into(),
-        })
+        .ask("What database would suit it, and why?".into())
         .unwrap();
     let done = h.sink.wait_for(WAIT, is_complete).await.unwrap();
     let MeetingEvent::AnswerComplete {
@@ -357,7 +345,7 @@ async fn newer_question_cancels_stale_answer() {
     else {
         unreachable!()
     };
-    assert_ne!(a, b, "the completed answer belongs to the newer question");
+    assert_ne!(a, b, "the completed answer belongs to the newer request");
     assert!(suggestion.question_text.unwrap().contains("database"));
     tokio::time::sleep(Duration::from_millis(600)).await;
     // No deltas or completion for the stale request were ever emitted.
@@ -380,13 +368,11 @@ async fn emergency_stop_halts_everything_immediately() {
     h.llm.set_first_token_latency_ms(50);
     h.llm.set_chunk_delay_ms(50);
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Interviewer))
         .await
         .unwrap();
     h.engine
-        .simulate(SimulationAction::Question {
-            text: "Can you explain how you handled retries in the payment service?".into(),
-        })
+        .ask("Explain how retries work in a payment service.".into())
         .unwrap();
     h.sink
         .wait_for(WAIT, |e| matches!(e, MeetingEvent::AnswerDelta { .. }))
@@ -420,24 +406,25 @@ async fn emergency_stop_halts_everything_immediately() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn paused_meeting_does_not_auto_answer() {
+async fn paused_meeting_suggests_no_followups() {
     let h = harness();
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Interviewer))
         .await
         .unwrap();
     h.engine.pause().unwrap();
     h.engine
-        .simulate(SimulationAction::Question {
-            text: "What was the hardest bug you fixed last year?".into(),
+        .simulate(SimulationAction::CandidateAnswer {
+            text: "The hardest bug I fixed last year was a race condition in our payment retries."
+                .into(),
         })
         .unwrap();
     h.sink
         .wait_for(WAIT, |e| matches!(e, MeetingEvent::TranscriptFinal { .. }))
         .await
         .expect("speech before the pause is still transcribed");
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(h.sink.count("ANSWER_STARTED"), 0);
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    assert_eq!(h.sink.count("FOLLOWUPS_READY"), 0);
     assert_eq!(h.llm.request_count(), 0);
 }
 
@@ -445,16 +432,14 @@ async fn paused_meeting_does_not_auto_answer() {
 async fn provider_failure_is_reported_and_transcription_continues() {
     let h = harness();
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Interviewer))
         .await
         .unwrap();
     h.llm.push_failure(openmeet_core::ProviderError::Network(
         "connection refused".into(),
     ));
     h.engine
-        .simulate(SimulationAction::Question {
-            text: "How do you approach code reviews?".into(),
-        })
+        .ask("How do good teams approach code reviews?".into())
         .unwrap();
     let failed = h
         .sink
@@ -523,27 +508,32 @@ async fn stop_meeting_produces_summary_and_persists_everything() {
     let h = harness();
     let meeting = h
         .engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Interviewer))
         .await
         .unwrap();
     h.engine
-        .simulate(SimulationAction::Question {
+        .simulate(SimulationAction::Transcript {
+            speaker: SpeakerRole::User,
             text: "Why did you choose Kafka for the event pipeline?".into(),
         })
         .unwrap();
-    h.sink.wait_for(WAIT, is_complete).await.unwrap();
+    h.sink
+        .wait_for(WAIT, |e| matches!(e, MeetingEvent::QuestionDetected { .. }))
+        .await
+        .expect("the interviewer's question is detected");
     h.engine
-        .simulate(SimulationAction::Transcript {
-            speaker: SpeakerRole::User,
+        .simulate(SimulationAction::CandidateAnswer {
             text:
                 "We needed durable, replayable events and our team already ran Kafka in production."
                     .into(),
         })
         .unwrap();
     h.sink
-        .wait_for(WAIT, |e| matches!(e, MeetingEvent::TranscriptFinal { segment } if segment.text.contains("durable")))
+        .wait_for(WAIT, |e| {
+            matches!(e, MeetingEvent::FollowupsReady { done: true, .. })
+        })
         .await
-        .unwrap();
+        .expect("follow-ups after the answer");
     h.engine.stop_meeting().await.unwrap();
     let ev = h
         .sink
@@ -570,14 +560,14 @@ async fn stop_meeting_produces_summary_and_persists_everything() {
     assert_eq!(
         record.answers.len(),
         1,
-        "the user's spoken answer is linked to the question"
+        "the candidate's spoken answer is linked to the question"
     );
     assert!(record.answers[0].text.contains("durable"));
     assert!(
         record
             .suggestions
             .iter()
-            .any(|s| s.kind == SuggestionKind::Answer)
+            .any(|s| s.kind == SuggestionKind::Followups)
     );
     assert!(record.summary.is_some());
 }
@@ -592,14 +582,12 @@ async fn retention_none_persists_nothing() {
     });
     let meeting = h
         .engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Interviewer))
         .await
         .unwrap();
     assert!(!meeting.persisted);
     h.engine
-        .simulate(SimulationAction::Question {
-            text: "What motivates you in your work?".into(),
-        })
+        .ask("What usually motivates people in this role?".into())
         .unwrap();
     h.sink.wait_for(WAIT, is_complete).await.unwrap();
     h.engine.stop_meeting().await.unwrap();
@@ -627,7 +615,7 @@ async fn screen_context_is_fused_with_the_question() {
         ..Default::default()
     });
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Interviewer))
         .await
         .unwrap();
     h.engine.push_screen_frame(ScreenFrame {
@@ -655,16 +643,14 @@ async fn screen_context_is_fused_with_the_question() {
     assert_eq!(observation.frame_hash.as_deref(), Some("000000000000002a"));
 
     h.engine
-        .simulate(SimulationAction::Question {
-            text: "Can you explain this part of the architecture?".into(),
-        })
+        .ask("Can you explain this part of the architecture?".into())
         .unwrap();
     h.sink.wait_for(WAIT, is_complete).await.unwrap();
     let req = h
         .llm
         .requests()
         .into_iter()
-        .find(|r| r.kind == RequestKind::CandidateAnswer)
+        .find(|r| r.kind == RequestKind::AskAi)
         .unwrap();
     assert!(
         req.messages[0].content.contains("Workers"),
@@ -673,18 +659,15 @@ async fn screen_context_is_fused_with_the_question() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn answer_controls_pin_and_dismiss() {
+async fn ask_controls_pin_and_dismiss() {
     let h = harness();
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Interviewer))
         .await
         .unwrap();
     let id = h
         .engine
-        .generate_answer(GenerateAnswerRequest {
-            question: Some("What is a good API pagination strategy?".into()),
-            style: Some(AnswerStyle::Technical),
-        })
+        .ask("What is a good API pagination strategy?".into())
         .unwrap();
     h.sink.wait_for(WAIT, is_complete).await.unwrap();
     h.engine.pin(&id, true).unwrap();
@@ -701,12 +684,12 @@ async fn meeting_lifecycle_rejects_invalid_transitions() {
     assert!(h.engine.pause().is_err());
     assert!(h.engine.stop_meeting().await.is_err());
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Interviewer))
         .await
         .unwrap();
     assert!(
         h.engine
-            .start_meeting(start_request(Mode::Candidate))
+            .start_meeting(start_request(Mode::Interviewer))
             .await
             .is_err()
     );
@@ -734,13 +717,11 @@ async fn meeting_lifecycle_rejects_invalid_transitions() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn mode_toggle_and_style_cycle() {
+async fn interviewer_is_the_default_mode_and_style_cycles() {
     let h = harness();
-    assert_eq!(h.engine.toggle_mode(), Mode::Interviewer);
     assert_eq!(h.engine.mode(), Mode::Interviewer);
     let s0 = h.engine.style();
     assert_ne!(h.engine.cycle_style(), s0);
-    assert!(h.sink.count("MODE_CHANGED") >= 1);
     assert!(h.sink.count("STYLE_CHANGED") >= 1);
 }
 
@@ -778,7 +759,7 @@ async fn demo_mode_runs_without_external_services() {
 async fn developer_simulation_of_ai_failure_and_latency() {
     let h = harness();
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Interviewer))
         .await
         .unwrap();
     h.engine
@@ -821,7 +802,7 @@ async fn benchmark_runs_offline() {
     let items = h.engine.run_benchmark().await;
     let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
     assert!(names.contains(&"Question detection"));
-    assert!(names.iter().any(|n| n.starts_with("Pipeline: question")));
+    assert!(names.iter().any(|n| n.starts_with("Pipeline: transcript")));
     for i in &items {
         if i.name == "Question detection" {
             assert!(
@@ -889,7 +870,7 @@ async fn deleting_a_meeting_while_it_is_summarized_saves_nothing_more() {
 
     // The engine is ready for the next meeting.
     h.engine
-        .start_meeting(start_request(Mode::Candidate))
+        .start_meeting(start_request(Mode::Interviewer))
         .await
         .unwrap();
 }

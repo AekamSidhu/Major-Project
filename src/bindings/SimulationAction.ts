@@ -4,4 +4,4 @@ import type { SpeakerRole } from "./SpeakerRole";
 /**
  * Developer tools: inject synthetic events without joining a meeting.
  */
-export type SimulationAction = { "action": "transcript", speaker: SpeakerRole, text: string, } | { "action": "question", text: string, } | { "action": "candidate_answer", text: string, } | { "action": "screen_change", description: string, visibleText: string | null, } | { "action": "ai_response", text: string, } | { "action": "ai_failure", message: string, } | { "action": "network_latency", ms: number, };
+export type SimulationAction = { "action": "transcript", speaker: SpeakerRole, text: string, } | { "action": "candidate_answer", text: string, } | { "action": "screen_change", description: string, visibleText: string | null, } | { "action": "ai_response", text: string, } | { "action": "ai_failure", message: string, } | { "action": "network_latency", ms: number, };

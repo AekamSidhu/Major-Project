@@ -17,10 +17,8 @@ import { Badge, Banner, Button, ConfirmDialog, Kbd, PageHeader, Spinner, cx } fr
 
 const ORDER: ReadonlyArray<ShortcutAction> = [
   "toggle_overlay",
-  "generate_answer",
   "generate_followups",
   "ask_ai",
-  "toggle_mode",
   "cycle_style",
   "expand_hud",
   "toggle_click_through",

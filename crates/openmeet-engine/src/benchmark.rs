@@ -17,7 +17,7 @@ use openmeet_core::store::MemoryStore;
 use openmeet_core::types::*;
 use openmeet_intel::detect::{DetectionInput, detect};
 use openmeet_intel::mock::MockLlmProvider;
-use openmeet_intel::prompts::{PromptContext, TranscriptLine, candidate_answer};
+use openmeet_intel::prompts::{PromptContext, TranscriptLine, ask};
 use openmeet_intel::vad::{Segmenter, VadConfig};
 use tokio::sync::mpsc;
 
@@ -86,7 +86,7 @@ impl Engine {
             let _ = detect(&DetectionInput {
                 segment: &segments[i],
                 recent: &segments[..i],
-                mode: Mode::Candidate,
+                mode: Mode::Interviewer,
                 last_question: None,
             });
         }
@@ -176,10 +176,10 @@ impl Engine {
 
         // 5. Prompt assembly.
         let ctx = PromptContext {
-            mode: Mode::Candidate,
+            mode: Mode::Interviewer,
             recent_transcript: (0..120)
                 .map(|i| TranscriptLine {
-                    speaker: "Interviewer".into(),
+                    speaker: "Candidate".into(),
                     text: SAMPLES[i % SAMPLES.len()].into(),
                     at_ms: i as i64 * 1500,
                 })
@@ -188,14 +188,7 @@ impl Engine {
         };
         let t = Instant::now();
         for _ in 0..100 {
-            let _ = candidate_answer::build(
-                &ctx,
-                SAMPLES[0],
-                QuestionCategory::SystemDesign,
-                AnswerStyle::Concise,
-                ResponseLength::Medium,
-                3500,
-            );
+            let _ = ask::build(&ctx, SAMPLES[0], 3500);
         }
         items.push(item(
             "Prompt assembly",
@@ -214,7 +207,7 @@ impl Engine {
                     Some("Includes event bus and conversation loop"),
                 ));
                 items.push(item(
-                    "Pipeline: question → first token (mock LLM)",
+                    "Pipeline: Ask OpenMeet → first token (mock LLM)",
                     first_ms,
                     "ms",
                     Some("Engine overhead only; provider latency excluded"),
@@ -255,15 +248,15 @@ impl Engine {
     }
 }
 
-/// Runs a throwaway engine with a mock LLM and measures detection and
-/// streaming overhead for one injected question.
+/// Runs a throwaway engine with a mock LLM and measures question detection
+/// for one injected interviewer question, then the streaming overhead of an
+/// Ask OpenMeet request made right after it.
 async fn end_to_end(handle: &tokio::runtime::Handle) -> Option<(f64, f64, f64)> {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let mock = MockLlmProvider::new();
     mock.set_chunk_delay_ms(0);
     let mut settings = Settings::default();
     settings.privacy.retention = openmeet_core::settings::RetentionPolicy::None;
-    settings.assistant.semantic_detection = false;
     let engine = Engine::new(
         EngineDeps {
             sink: Arc::new(ChannelSink(tx)),
@@ -278,7 +271,7 @@ async fn end_to_end(handle: &tokio::runtime::Handle) -> Option<(f64, f64, f64)> 
     );
     engine
         .start_meeting(StartMeetingRequest {
-            mode: Mode::Candidate,
+            mode: Mode::Interviewer,
             title: Some("Benchmark".into()),
             microphone: false,
             system_audio: true,
@@ -289,11 +282,13 @@ async fn end_to_end(handle: &tokio::runtime::Handle) -> Option<(f64, f64, f64)> 
         .ok()?;
     let start = Instant::now();
     engine
-        .simulate(SimulationAction::Question {
+        .simulate(SimulationAction::Transcript {
+            speaker: SpeakerRole::User,
             text: "How would you design a URL shortener?".into(),
         })
         .ok()?;
     let mut detected = None;
+    let mut asked = None;
     let mut first = None;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     let result = loop {
@@ -304,16 +299,23 @@ async fn end_to_end(handle: &tokio::runtime::Handle) -> Option<(f64, f64, f64)> 
         match ev {
             MeetingEvent::QuestionDetected { .. } if detected.is_none() => {
                 detected = Some(start.elapsed());
+                asked = Some(start.elapsed());
+                if engine
+                    .ask("What has the candidate covered so far?".into())
+                    .is_err()
+                {
+                    break None;
+                }
             }
             MeetingEvent::AnswerDelta { .. } if first.is_none() => first = Some(start.elapsed()),
             MeetingEvent::AnswerComplete { .. } => {
-                let (Some(d), Some(f)) = (detected, first) else {
+                let (Some(d), Some(a), Some(f)) = (detected, asked, first) else {
                     break None;
                 };
                 let done = start.elapsed();
                 break Some((
                     d.as_secs_f64() * 1000.0,
-                    (f - d).as_secs_f64() * 1000.0,
+                    (f - a).as_secs_f64() * 1000.0,
                     (done - f).as_secs_f64() * 1000.0,
                 ));
             }

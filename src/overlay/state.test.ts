@@ -17,7 +17,7 @@ function run(actions: OverlayAction[], from: OverlayState = INITIAL_STATE): Over
 
 function started(
   requestId: string,
-  kind: RequestKind = "candidate_answer",
+  kind: RequestKind = "ask_ai",
   questionText = "How would you shard it?",
 ): MeetingEvent {
   return {
@@ -43,13 +43,13 @@ function suggestion(id: string, content: string, followups: FollowUpQuestion[] =
   return {
     id,
     meetingId: "m1",
-    kind: followups.length ? "followups" : "answer",
+    kind: followups.length ? "followups" : "ask",
     questionId: null,
     questionText: null,
     category: null,
     style: null,
     parentId: null,
-    promptId: "candidate_answer",
+    promptId: "ask-openmeet",
     promptVersion: 1,
     content,
     followups,
@@ -158,7 +158,7 @@ describe("reduceOverlay — request slots", () => {
     expect(s.primary?.state).toBe("failed");
     expect(s.primary?.error).toBe("Ollama is not running");
     expect(hudLabel(s)).toBe("Answer failed");
-    expect(retryPlan(s.primary!)).toEqual({ kind: "answer", question: "How would you shard it?" });
+    expect(retryPlan(s.primary!)).toEqual({ kind: "ask", prompt: "How would you shard it?" });
   });
 
   it("removes a dismissed request and ignores its later events", () => {
@@ -178,7 +178,7 @@ describe("reduceOverlay — emergency stop and lifecycle", () => {
         type: "MEETING_STATE_CHANGED",
         meetingId: "m1",
         state: "active",
-        mode: "candidate",
+        mode: "interviewer",
         pausedReason: null,
       },
       { type: "PROCESSING_STOPPED", reason: "Emergency stop" },
@@ -189,20 +189,20 @@ describe("reduceOverlay — emergency stop and lifecycle", () => {
       type: "MEETING_STATE_CHANGED",
       meetingId: "m1",
       state: "active",
-      mode: "candidate",
+      mode: "interviewer",
       pausedReason: null,
     });
     expect(resumed.processingStopped).toBe(false);
     expect(deriveStatus(resumed).kind).toBe("listening");
   });
 
-  it("only offers questions that need the user's response in candidate mode", () => {
+  it("detected questions do not change the overlay", () => {
     const base = run([
       {
         type: "MEETING_STATE_CHANGED",
         meetingId: "m1",
         state: "active",
-        mode: "candidate",
+        mode: "interviewer",
         pausedReason: null,
       },
     ]);
@@ -222,21 +222,7 @@ describe("reduceOverlay — emergency stop and lifecycle", () => {
       supersedes: null,
       detectedAt: 1,
     };
-    const asked = reduceOverlay(base, { type: "QUESTION_DETECTED", question: q });
-    expect(asked.pendingQuestion?.id).toBe("q1");
-    const own = reduceOverlay(base, {
-      type: "QUESTION_DETECTED",
-      question: { ...q, requiresResponse: false },
-    });
-    expect(own.pendingQuestion).toBeNull();
-    const interviewer = reduceOverlay(
-      reduceOverlay(base, { type: "MODE_CHANGED", mode: "interviewer" }),
-      {
-        type: "QUESTION_DETECTED",
-        question: q,
-      },
-    );
-    expect(interviewer.pendingQuestion).toBeNull();
+    expect(reduceOverlay(base, { type: "QUESTION_DETECTED", question: q })).toBe(base);
   });
 
   it("drops everything of a meeting that was deleted", () => {
@@ -245,7 +231,7 @@ describe("reduceOverlay — emergency stop and lifecycle", () => {
         type: "MEETING_STATE_CHANGED",
         meetingId: "m1",
         state: "summarizing",
-        mode: "candidate",
+        mode: "interviewer",
         pausedReason: null,
       },
       started("r1"),
@@ -254,7 +240,7 @@ describe("reduceOverlay — emergency stop and lifecycle", () => {
         type: "MEETING_STATE_CHANGED",
         meetingId: null,
         state: "idle",
-        mode: "candidate",
+        mode: "interviewer",
         pausedReason: null,
       },
       delta("r1", " late"),

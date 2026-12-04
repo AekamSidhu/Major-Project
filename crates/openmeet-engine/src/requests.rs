@@ -277,8 +277,8 @@ mod tests {
     #[test]
     fn new_request_cancels_previous_in_slot() {
         let (m, sink) = mgr();
-        let a = m.begin(RequestSlot::Primary, RequestKind::CandidateAnswer, |_| None);
-        let b = m.begin(RequestSlot::Primary, RequestKind::CandidateAnswer, |_| None);
+        let a = m.begin(RequestSlot::Primary, RequestKind::AskAi, |_| None);
+        let b = m.begin(RequestSlot::Primary, RequestKind::AskAi, |_| None);
         assert!(a.is_cancelled());
         assert!(!m.is_current(&a));
         assert!(m.is_current(&b));
@@ -306,7 +306,7 @@ mod tests {
     #[test]
     fn slots_are_independent() {
         let (m, _) = mgr();
-        let a = m.begin(RequestSlot::Primary, RequestKind::CandidateAnswer, |_| None);
+        let a = m.begin(RequestSlot::Primary, RequestKind::AskAi, |_| None);
         let f = m.begin(
             RequestSlot::Followups,
             RequestKind::InterviewerFollowups,
@@ -334,7 +334,7 @@ mod tests {
     #[test]
     fn state_transitions_and_terminal_reporting() {
         let (m, sink) = mgr();
-        let a = m.begin(RequestSlot::Primary, RequestKind::CandidateAnswer, |_| None);
+        let a = m.begin(RequestSlot::Primary, RequestKind::AskAi, |_| None);
         m.set_state(&a, AnswerState::ContextBuilding, None);
         m.set_state(&a, AnswerState::Requesting, None);
         m.set_state(&a, AnswerState::Streaming, None);
@@ -360,7 +360,7 @@ mod tests {
     #[test]
     fn cancel_all_respects_background_flag() {
         let (m, _) = mgr();
-        let a = m.begin(RequestSlot::Primary, RequestKind::CandidateAnswer, |_| None);
+        let a = m.begin(RequestSlot::Primary, RequestKind::AskAi, |_| None);
         let bg = m.begin(RequestSlot::Background, RequestKind::Summary, |_| None);
         m.cancel_all(false);
         assert!(a.is_cancelled());

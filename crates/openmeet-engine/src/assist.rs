@@ -1,6 +1,5 @@
-//! AI flows: candidate answers, interviewer follow-ups, Ask OpenMeet,
-//! refinements, semantic question detection, context compression, topic
-//! analysis and post-meeting summaries (spec §20–§24, §31, §34, §41, §52).
+//! AI flows: interviewer follow-ups, Ask OpenMeet and its refinements,
+//! context compression, topic analysis and post-meeting summaries (spec §20–§24, §31, §34, §41, §52).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -10,25 +9,22 @@ use openmeet_core::CoreError;
 use openmeet_core::error::ProviderError;
 use openmeet_core::events::{MeetingEvent, NoticeLevel};
 use openmeet_core::ids::{Id, new_id, now_ms};
-use openmeet_core::ipc::{ActiveRequestView, GenerateAnswerRequest};
+use openmeet_core::ipc::ActiveRequestView;
 use openmeet_core::providers::{ChatMessage, LlmChunk, LlmProvider, LlmRequest};
 use openmeet_core::types::*;
 use openmeet_intel::claims::extract_claims;
-use openmeet_intel::detect::{DetectionResult, classify_category, has_deictic_reference};
+use openmeet_intel::detect::has_deictic_reference;
 use openmeet_intel::export::extractive_summary;
 use openmeet_intel::prompts::interviewer_followup::{FollowupItem, FollowupStreamParser};
 use openmeet_intel::prompts::{
-    PromptContext, PromptParts, TranscriptLine, ask as ask_prompt, candidate_answer,
-    candidate_clarification, context_compression, interviewer_followup, meeting_summary,
-    question_detection, refine as refine_prompt, topic_analysis,
+    PromptContext, PromptParts, TranscriptLine, ask as ask_prompt, context_compression,
+    interviewer_followup, meeting_summary, refine as refine_prompt, topic_analysis,
 };
 use openmeet_intel::text::{cosine, lexical_similarity, tail_to_tokens, truncate_to_tokens};
 use tokio_util::sync::CancellationToken;
 
-use crate::conversation::remember_answer;
-use crate::embedder::EmbedJob;
 use crate::engine::Engine;
-use crate::memory::{MemoryItem, MemoryKind, RetrievalQuery};
+use crate::memory::RetrievalQuery;
 use crate::metrics::record_latency;
 use crate::persist::PersistOp;
 use crate::requests::RequestTicket;
@@ -47,22 +43,11 @@ const DUPLICATE_LEXICAL: f32 = 0.6;
 const DUPLICATE_COSINE: f32 = 0.82;
 const MAX_ASK_CHARS: usize = 4000;
 
-const CANDIDATE_QUESTIONS_PROMPT: &str = "Suggest three thoughtful, specific questions I could ask the interviewer next, grounded in what has been discussed so far. Avoid anything already answered.";
-
 // ---------------------------------------------------------------------------
 // Public entry points (called through Engine methods)
 // ---------------------------------------------------------------------------
 
 enum Builder {
-    Answer {
-        question: String,
-        category: QuestionCategory,
-        style: AnswerStyle,
-        length: ResponseLength,
-    },
-    Clarify {
-        question: String,
-    },
     Ask {
         prompt: String,
     },
@@ -77,13 +62,6 @@ enum Builder {
 impl Builder {
     fn build(&self, ctx: &PromptContext, budget: usize) -> PromptParts {
         match self {
-            Builder::Answer {
-                question,
-                category,
-                style,
-                length,
-            } => candidate_answer::build(ctx, question, *category, *style, *length, budget),
-            Builder::Clarify { question } => candidate_clarification::build(ctx, question, budget),
             Builder::Ask { prompt } => ask_prompt::build(ctx, prompt, budget),
             Builder::Refine {
                 question,
@@ -117,108 +95,6 @@ struct PrimarySpec {
     builder: Builder,
 }
 
-pub(crate) fn generate_answer(
-    engine: &Engine,
-    req: GenerateAnswerRequest,
-) -> Result<Id, CoreError> {
-    let style = req.style.unwrap_or_else(|| engine.style());
-    if let Some(q) = req
-        .question
-        .map(|q| q.trim().to_string())
-        .filter(|q| !q.is_empty())
-    {
-        let category = classify_category(&q);
-        return start_primary(
-            engine,
-            answer_spec(
-                None,
-                q.clone(),
-                category,
-                style,
-                engine.settings().assistant.response_length,
-                None,
-            ),
-        );
-    }
-    let (latest, recent_remote) = {
-        let st = engine.inner.state.lock();
-        match st.runtime.as_ref() {
-            Some(rt) => (
-                rt.latest_open_question(5 * 60_000).cloned(),
-                rt.recent_remote_text(60_000),
-            ),
-            None => (None, String::new()),
-        }
-    };
-    if let Some(q) = latest {
-        return answer_question(engine, &q, style);
-    }
-    if !recent_remote.trim().is_empty() {
-        let text = truncate_to_tokens(&recent_remote, 300);
-        let category = classify_category(&text);
-        return start_primary(
-            engine,
-            answer_spec(
-                None,
-                text,
-                category,
-                style,
-                engine.settings().assistant.response_length,
-                None,
-            ),
-        );
-    }
-    Err(CoreError::InvalidState(
-        "No question detected yet. Use Ask OpenMeet to type a question.".into(),
-    ))
-}
-
-fn answer_spec(
-    question_id: Option<Id>,
-    question: String,
-    category: QuestionCategory,
-    style: AnswerStyle,
-    length: ResponseLength,
-    detected_at: Option<i64>,
-) -> PrimarySpec {
-    PrimarySpec {
-        kind: RequestKind::CandidateAnswer,
-        suggestion_kind: SuggestionKind::Answer,
-        question_id,
-        question_text: Some(question.clone()),
-        category: Some(category),
-        style: Some(style),
-        parent_id: None,
-        query: question.clone(),
-        detected_at,
-        builder: Builder::Answer {
-            question,
-            category,
-            style,
-            length,
-        },
-    }
-}
-
-pub(crate) fn answer_question(
-    engine: &Engine,
-    q: &DetectedQuestion,
-    style: AnswerStyle,
-) -> Result<Id, CoreError> {
-    let length = engine.settings().assistant.response_length;
-    start_primary(
-        engine,
-        answer_spec(
-            Some(q.id.clone()),
-            q.question.clone(),
-            q.category,
-            style,
-            length,
-            Some(q.detected_at),
-        ),
-    )
-}
-
 pub(crate) fn ask(engine: &Engine, prompt: String) -> Result<Id, CoreError> {
     let prompt = prompt.trim().to_string();
     if prompt.is_empty() {
@@ -244,33 +120,6 @@ pub(crate) fn ask(engine: &Engine, prompt: String) -> Result<Id, CoreError> {
             query: prompt.clone(),
             detected_at: None,
             builder: Builder::Ask { prompt },
-        },
-    )
-}
-
-pub(crate) fn clarify(engine: &Engine) -> Result<Id, CoreError> {
-    let question = {
-        let st = engine.inner.state.lock();
-        st.runtime
-            .as_ref()
-            .and_then(|rt| rt.questions.last().cloned())
-    }
-    .ok_or_else(|| CoreError::InvalidState("No question to clarify yet.".into()))?;
-    start_primary(
-        engine,
-        PrimarySpec {
-            kind: RequestKind::Clarification,
-            suggestion_kind: SuggestionKind::Clarification,
-            question_id: Some(question.id.clone()),
-            question_text: Some(question.question.clone()),
-            category: Some(question.category),
-            style: None,
-            parent_id: None,
-            query: question.question.clone(),
-            detected_at: None,
-            builder: Builder::Clarify {
-                question: question.question,
-            },
         },
     )
 }
@@ -307,10 +156,8 @@ pub(crate) fn refine(
             None => from_active().map(|a| {
                 (
                     match a.kind {
-                        RequestKind::AskAi => SuggestionKind::Ask,
-                        RequestKind::Clarification => SuggestionKind::Clarification,
                         RequestKind::Refinement => SuggestionKind::Refinement,
-                        _ => SuggestionKind::Answer,
+                        _ => SuggestionKind::Ask,
                     },
                     None,
                     a.question_text.clone(),
@@ -321,54 +168,31 @@ pub(crate) fn refine(
             }),
         }
     };
-    let (kind, question_id, question_text, category, style, previous) = source
+    let (_kind, question_id, question_text, category, style, previous) = source
         .ok_or_else(|| CoreError::NotFound("That suggestion is no longer available.".into()))?;
     let style = style.unwrap_or_else(|| engine.style());
 
     if refinement == Refinement::Regenerate {
+        // Every refinable suggestion answers an Ask OpenMeet request.
         let text = question_text.clone().unwrap_or_default();
-        let mut spec = match kind {
-            SuggestionKind::Ask => PrimarySpec {
+        if text.trim().is_empty() {
+            return Err(CoreError::InvalidState("Nothing to regenerate.".into()));
+        }
+        return start_primary(
+            engine,
+            PrimarySpec {
                 kind: RequestKind::AskAi,
                 suggestion_kind: SuggestionKind::Ask,
                 question_id: None,
                 question_text: Some(text.clone()),
                 category: None,
                 style: Some(style),
-                parent_id: None,
+                parent_id: Some(request_id.to_string()),
                 query: text.clone(),
                 detected_at: None,
                 builder: Builder::Ask { prompt: text },
             },
-            SuggestionKind::Clarification => PrimarySpec {
-                kind: RequestKind::Clarification,
-                suggestion_kind: SuggestionKind::Clarification,
-                question_id,
-                question_text: Some(text.clone()),
-                category,
-                style: None,
-                parent_id: None,
-                query: text.clone(),
-                detected_at: None,
-                builder: Builder::Clarify { question: text },
-            },
-            _ => {
-                if text.trim().is_empty() {
-                    return Err(CoreError::InvalidState("Nothing to regenerate.".into()));
-                }
-                let category = category.unwrap_or_else(|| classify_category(&text));
-                answer_spec(
-                    question_id,
-                    text,
-                    category,
-                    style,
-                    engine.settings().assistant.response_length,
-                    None,
-                )
-            }
-        };
-        spec.parent_id = Some(request_id.to_string());
-        return start_primary(engine, spec);
+        );
     }
 
     let query = question_text
@@ -397,9 +221,6 @@ pub(crate) fn refine(
 }
 
 pub(crate) fn generate_followups(engine: &Engine) -> Result<Id, CoreError> {
-    if engine.mode() == Mode::Candidate {
-        return ask(engine, CANDIDATE_QUESTIONS_PROMPT.to_string());
-    }
     let turn = {
         let mut st = engine.inner.state.lock();
         let rt = st
@@ -1118,131 +939,6 @@ async fn run_followups(
 // ---------------------------------------------------------------------------
 // Background work
 // ---------------------------------------------------------------------------
-
-/// LLM confirmation of an ambiguous heuristic detection (spec §17).
-pub(crate) fn spawn_semantic_check(
-    engine: Engine,
-    meeting_id: String,
-    segment: TranscriptSegment,
-    heuristic: DetectionResult,
-    recent: Vec<TranscriptLine>,
-) {
-    let Some(llm) = engine.background_llm() else {
-        return;
-    };
-    let ticket = engine.inner.requests.begin(
-        RequestSlot::Background,
-        RequestKind::QuestionClassification,
-        |_| None,
-    );
-    let handle = engine.inner.handle.clone();
-    handle.spawn(async move {
-        let mode = engine.mode();
-        let parts = question_detection::build(&segment.text, &recent, mode);
-        let request = LlmRequest {
-            request_id: ticket.id.clone(),
-            kind: RequestKind::QuestionClassification,
-            system: parts.system,
-            messages: vec![ChatMessage::user(parts.user)],
-            max_output_tokens: 300,
-            temperature: Some(0.0),
-            json_output: true,
-            latency_sensitive: true,
-        };
-        engine
-            .inner
-            .requests
-            .set_state(&ticket, AnswerState::Requesting, None);
-        let result = complete(&ticket, llm, request, Duration::from_secs(5)).await;
-        let classification = result
-            .as_ref()
-            .ok()
-            .and_then(|t| question_detection::parse(t));
-        engine.inner.requests.set_state(
-            &ticket,
-            if result.is_ok() {
-                AnswerState::Complete
-            } else {
-                AnswerState::Failed
-            },
-            None,
-        );
-        let Some(c) = classification else { return };
-        if !(c.is_question && c.requires_response && c.confidence >= 0.5) {
-            return;
-        }
-        let settings = engine.settings();
-        let mut persist_ops = Vec::new();
-        let mut embed_jobs: Vec<EmbedJob> = Vec::new();
-        let (question, store) = {
-            let mut st = engine.inner.state.lock();
-            let Some(rt) = st
-                .runtime
-                .as_mut()
-                .filter(|r| r.meeting.id == meeting_id && r.state() == MeetingState::Active)
-            else {
-                return;
-            };
-            let text = [
-                c.question.trim(),
-                heuristic.question.trim(),
-                segment.text.trim(),
-            ]
-            .into_iter()
-            .find(|t| !t.is_empty())
-            .unwrap_or_default()
-            .to_string();
-            let q = DetectedQuestion {
-                id: new_id(),
-                meeting_id: meeting_id.clone(),
-                segment_ids: if heuristic.segment_ids.is_empty() {
-                    vec![segment.id.clone()]
-                } else {
-                    heuristic.segment_ids.clone()
-                },
-                is_question: true,
-                confidence: c.confidence.max(heuristic.confidence),
-                question: text,
-                parts: if heuristic.parts.is_empty() {
-                    vec![c.question.clone()]
-                } else {
-                    heuristic.parts.clone()
-                },
-                category: c.category,
-                speaker_id: segment.speaker_id.clone(),
-                speaker_role: segment.speaker_role,
-                requires_response: true,
-                method: DetectionMethod::Semantic,
-                supersedes: heuristic.supersedes.clone(),
-                detected_at: now_ms(),
-            };
-            rt.questions.push(q.clone());
-            persist_ops.push(PersistOp::Question(q.clone()));
-            if let Some(prev) = rt.open_answer_for(&q) {
-                remember_answer(rt, &prev, &mut persist_ops, &mut embed_jobs);
-            }
-            rt.memory.add(MemoryItem {
-                id: q.id.clone(),
-                kind: MemoryKind::Question,
-                text: format!("{} asked: {}", rt.speaker_label(q.speaker_role), q.question),
-                at_ms: segment.start_time,
-            });
-            (q, rt.store.clone())
-        };
-        for op in persist_ops {
-            engine.persist(&store, op);
-        }
-        for job in embed_jobs {
-            let _ = engine.inner.embed_tx.send(job);
-        }
-        engine.emit(MeetingEvent::QuestionDetected {
-            question: question.clone(),
-        });
-        if settings.assistant.auto_answer && engine.mode() == Mode::Candidate {
-            let _ = answer_question(&engine, &question, engine.style());
-        }
-    });
-}
 
 /// Rolling compression of conversation older than the raw window.
 pub(crate) fn spawn_compression(

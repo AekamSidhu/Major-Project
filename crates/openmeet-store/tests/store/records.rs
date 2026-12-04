@@ -40,7 +40,7 @@ fn save_meeting_inserts_then_updates_including_participants() {
     assert_eq!(db.load_meeting("m1").unwrap().meeting, m);
 
     m.title = "Renamed".into();
-    m.mode = Mode::Candidate;
+    m.mode = Mode::Interviewer;
     m.state = MeetingState::Completed;
     m.ended_at = Some(NOW + HOUR);
     m.persisted = false;
@@ -108,7 +108,7 @@ fn questions_upsert_by_id() {
     let mut q = question("m1", "q1", NOW + 1);
     db.save_question(&q).unwrap();
     q.category = QuestionCategory::FollowUp;
-    q.method = DetectionMethod::Semantic;
+    q.method = DetectionMethod::Manual;
     q.parts = vec![];
     q.segment_ids = vec!["s9".into()];
     q.supersedes = Some("q0".into());

@@ -172,7 +172,7 @@ mod tests {
             ..Settings::default()
         };
         settings.privacy.retention = RetentionPolicy::ThirtyDays;
-        settings.profile.background = "Ten years of Rust".into();
+        settings.profile.custom_instructions = "Ten years of Rust".into();
         let raw = serde_json::to_vec(&settings).unwrap();
         assert_eq!(decode_settings(&raw), Some(settings));
     }
@@ -206,7 +206,7 @@ mod tests {
             "overlay": { "opacity": "very opaque", "width": 500 },
             "ai": { "llm": { "provider": "some_future_provider", "model": "my-model" } },
             "general": "not an object",
-            "profile": { "background": "kept" },
+            "profile": { "customInstructions": "kept" },
             "shortcuts": { "bindings": { "ask_ai": "Ctrl+K", "not_an_action": "Ctrl+J" } },
             "unknownFutureSection": { "x": 1 }
         }"#;
@@ -218,7 +218,7 @@ mod tests {
         assert_eq!(decoded.ai.llm.provider, LlmProviderKind::Ollama);
         assert_eq!(decoded.ai.llm.model, "my-model");
         assert_eq!(decoded.general, defaults.general);
-        assert_eq!(decoded.profile.background, "kept");
+        assert_eq!(decoded.profile.custom_instructions, "kept");
         assert_eq!(
             decoded.shortcuts.accelerator(ShortcutAction::AskAi),
             "Ctrl+K"
@@ -241,7 +241,7 @@ mod tests {
         };
         let (settings, reset) = salvage_settings(&stored);
         assert_eq!(reset, 2, "mode and overlay.width are invalid");
-        assert_eq!(settings.mode, Mode::Candidate);
+        assert_eq!(settings.mode, Mode::Interviewer);
         assert_eq!(settings.version, 2);
     }
 }

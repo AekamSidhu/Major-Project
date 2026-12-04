@@ -61,7 +61,7 @@ fn llm(url: &str, model: &str) -> AnthropicLlm {
 }
 
 fn request(latency: bool) -> LlmRequest {
-    let mut r = LlmRequest::new(RequestKind::CandidateAnswer, "System prompt.", "Question?");
+    let mut r = LlmRequest::new(RequestKind::AskAi, "System prompt.", "Question?");
     r.temperature = Some(0.3);
     r.max_output_tokens = 1000;
     r.latency_sensitive = latency;

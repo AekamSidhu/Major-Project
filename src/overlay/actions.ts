@@ -2,7 +2,7 @@
 // reports failures visibly as an overlay notice (never silently).
 
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import type { AnswerStyle, Mode, Refinement } from "@/bindings";
+import type { Refinement } from "@/bindings";
 import { api, errorMessage } from "@/lib/ipc";
 import { retryPlan, type PrimaryRequest } from "./state";
 import { useOverlay } from "./store";
@@ -21,10 +21,6 @@ export async function attempt(context: string, fn: () => Promise<unknown>): Prom
 const dispatch: ReturnType<typeof useOverlay.getState>["dispatch"] = (a) =>
   useOverlay.getState().dispatch(a);
 
-export function generateAnswer(question: string | null, style: AnswerStyle | null = null) {
-  return attempt("Couldn't generate an answer", () => api.generateAnswer({ question, style }));
-}
-
 export function generateFollowups() {
   return attempt("Couldn't suggest follow-ups", () => api.generateFollowups());
 }
@@ -40,12 +36,8 @@ export function retry(p: PrimaryRequest) {
   switch (plan.kind) {
     case "refine":
       return refine(plan.requestId, plan.refinement);
-    case "answer":
-      return generateAnswer(plan.question);
     case "ask":
       return attempt("Couldn't ask OpenMeet", () => api.askOpenMeet(plan.prompt));
-    case "clarify":
-      return attempt("Couldn't clarify the question", () => api.clarifyQuestion());
   }
 }
 
@@ -63,25 +55,6 @@ export function setPinned(requestId: string, pinned: boolean) {
 
 export function copyText(text: string) {
   return attempt("Couldn't copy", () => writeText(text));
-}
-
-/**
- * Switches the answer style. When a candidate answer is on screen it is
- * rewritten in the new style right away.
- */
-export async function chooseStyle(style: AnswerStyle, current: PrimaryRequest | null) {
-  const ok = await attempt("Couldn't change the answer style", () => api.setAnswerStyle(style));
-  if (!ok || !current) return ok;
-  const rewritable =
-    (current.kind === "candidate_answer" || current.kind === "refinement") &&
-    !!current.questionText?.trim() &&
-    current.style !== style;
-  if (rewritable) await generateAnswer(current.questionText, style);
-  return ok;
-}
-
-export function setMode(mode: Mode) {
-  return attempt("Couldn't switch mode", () => api.setMode(mode));
 }
 
 export function pauseMeeting() {

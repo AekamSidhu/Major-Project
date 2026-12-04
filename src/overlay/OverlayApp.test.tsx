@@ -8,7 +8,7 @@ import { OverlayApp } from "./OverlayApp";
 import { resetOverlayStore } from "./store";
 
 const SETTINGS = {
-  mode: "candidate",
+  mode: "interviewer",
   overlay: {
     opacity: 0.92,
     width: 380,
@@ -29,7 +29,7 @@ const SETTINGS = {
   },
   shortcuts: {
     bindings: {
-      generate_answer: "CommandOrControl+Shift+A",
+      generate_followups: "CommandOrControl+Shift+Q",
       ask_ai: "CommandOrControl+Shift+Space",
     },
   },
@@ -40,7 +40,7 @@ function snapshot(patch: Partial<EngineSnapshot> = {}): EngineSnapshot {
     meeting: {
       id: "m1",
       title: "Interview",
-      mode: "candidate",
+      mode: "interviewer",
       state: "active",
       startedAt: 1,
       endedAt: null,
@@ -49,7 +49,7 @@ function snapshot(patch: Partial<EngineSnapshot> = {}): EngineSnapshot {
     },
     state: "active",
     pausedReason: null,
-    mode: "candidate",
+    mode: "interviewer",
     style: "concise",
     transcript: [],
     questions: [],
@@ -119,7 +119,7 @@ describe("OverlayApp", () => {
       snapshot({
         active: {
           requestId: "r1",
-          kind: "candidate_answer",
+          kind: "ask_ai",
           slot: "primary",
           state: "streaming",
           questionText: "How would you scale the database?",
@@ -133,18 +133,19 @@ describe("OverlayApp", () => {
     render(<OverlayApp />);
     expect(await screen.findByText(/Start with read replicas/)).toBeTruthy();
     expect(screen.getByText(/How would you scale the database\?/)).toBeTruthy();
-    expect(screen.getByText("Candidate")).toBeTruthy();
   });
 
   it("streams a new answer from live events and ignores a superseded one", async () => {
     backend(snapshot());
     render(<OverlayApp />);
-    expect(await screen.findByText(/Suggestions appear when a question is detected/)).toBeTruthy();
+    expect(
+      await screen.findByText(/Follow-up questions appear when the candidate finishes an answer/),
+    ).toBeTruthy();
 
     const startedEv = (requestId: string, questionText: string): MeetingEvent => ({
       type: "ANSWER_STARTED",
       requestId,
-      kind: "candidate_answer",
+      kind: "ask_ai",
       slot: "primary",
       questionId: null,
       questionText,
@@ -165,11 +166,11 @@ describe("OverlayApp", () => {
   it("shows provider errors with a working Retry", async () => {
     backend(snapshot());
     render(<OverlayApp />);
-    await screen.findByText(/Suggestions appear when a question is detected/);
+    await screen.findByText(/Follow-up questions appear when the candidate finishes an answer/);
     await sendEvent({
       type: "ANSWER_STARTED",
       requestId: "r1",
-      kind: "candidate_answer",
+      kind: "ask_ai",
       slot: "primary",
       questionId: null,
       questionText: "What is a B-tree?",
@@ -187,8 +188,8 @@ describe("OverlayApp", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
     });
-    const retry = calls.find((c) => c.cmd === "generate_answer");
-    expect(retry?.args).toMatchObject({ request: { question: "What is a B-tree?" } });
+    const retry = calls.find((c) => c.cmd === "ask_openmeet");
+    expect(retry?.args).toMatchObject({ prompt: "What is a B-tree?" });
   });
 
   it("shows PROCESSING STOPPED after an emergency stop and resumes on request", async () => {
@@ -204,7 +205,7 @@ describe("OverlayApp", () => {
   it("makes the overlay focusable only while typing an Ask prompt", async () => {
     backend(snapshot());
     render(<OverlayApp />);
-    await screen.findByText(/Suggestions appear when a question is detected/);
+    await screen.findByText(/Follow-up questions appear when the candidate finishes an answer/);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /Ask OpenMeet/ }));
     });

@@ -42,12 +42,6 @@ pub enum ConvInput {
 
 /// Work decided while holding the state lock, executed after releasing it.
 enum Action {
-    Answer(DetectedQuestion),
-    Semantic {
-        segment: TranscriptSegment,
-        heuristic: DetectionResult,
-        recent: Vec<TranscriptLine>,
-    },
     Voice(VoiceCommand),
     Compress {
         lines: Vec<TranscriptLine>,
@@ -432,7 +426,6 @@ impl Engine {
                 if result.is_question {
                     let asker_is_user = role == SpeakerRole::User;
                     let accept = match mode {
-                        Mode::Candidate => result.confidence >= threshold,
                         Mode::Interviewer if asker_is_user => result.confidence >= threshold * 0.85,
                         Mode::Interviewer => {
                             result.requires_response && result.confidence >= threshold
@@ -462,7 +455,6 @@ impl Engine {
                         // Answer tracking: the next speech of the other side
                         // answers this question.
                         let answers_question = match mode {
-                            Mode::Candidate => role != SpeakerRole::User,
                             Mode::Interviewer => asker_is_user || role == SpeakerRole::Unknown,
                         };
                         if answers_question {
@@ -474,38 +466,7 @@ impl Engine {
                             // A new interviewer question starts a new candidate turn.
                             rt.turn.reset();
                         }
-                        if active
-                            && mode == Mode::Candidate
-                            && q.requires_response
-                            && settings.assistant.auto_answer
-                        {
-                            actions.push(Action::Answer(q));
-                        }
-                    } else if active
-                        && mode == Mode::Candidate
-                        && result.requires_response
-                        && result.ambiguous
-                        && settings.assistant.semantic_detection
-                    {
-                        let lines = recent.iter().map(|s| rt.line_for(s)).collect();
-                        actions.push(Action::Semantic {
-                            segment: segment.clone(),
-                            heuristic: result.clone(),
-                            recent: lines,
-                        });
                     }
-                } else if active
-                    && mode == Mode::Candidate
-                    && role != SpeakerRole::User
-                    && result.ambiguous
-                    && settings.assistant.semantic_detection
-                {
-                    let lines = recent.iter().map(|s| rt.line_for(s)).collect();
-                    actions.push(Action::Semantic {
-                        segment: segment.clone(),
-                        heuristic: result.clone(),
-                        recent: lines,
-                    });
                 }
 
                 if !is_accepted_question {
@@ -621,23 +582,6 @@ impl Engine {
     fn run_actions(&self, meeting_id: &str, actions: Vec<Action>) {
         for action in actions {
             match action {
-                Action::Answer(q) => {
-                    let style = self.style();
-                    if let Err(e) = crate::assist::answer_question(self, &q, style) {
-                        tracing::debug!(error = %e, "automatic answer not started");
-                    }
-                }
-                Action::Semantic {
-                    segment,
-                    heuristic,
-                    recent,
-                } => crate::assist::spawn_semantic_check(
-                    self.clone(),
-                    meeting_id.to_string(),
-                    segment,
-                    heuristic,
-                    recent,
-                ),
                 Action::Voice(cmd) => self.execute_voice_command(cmd),
                 Action::Compress {
                     lines,
@@ -676,6 +620,11 @@ impl Engine {
     }
 
     fn execute_voice_command(&self, cmd: VoiceCommand) {
+        let nothing_yet = || {
+            Err(openmeet_core::CoreError::InvalidState(
+                "Nothing to change yet. Ask OpenMeet something first.".into(),
+            ))
+        };
         let latest_primary = {
             let st = self.inner.state.lock();
             st.runtime
@@ -688,20 +637,13 @@ impl Engine {
                     .to_string(),
             ),
             VoiceCommand::FollowUp => self.generate_followups(),
-            VoiceCommand::Answer => self.generate_answer(Default::default()),
             VoiceCommand::Concise => match latest_primary {
                 Some(id) => self.refine(&id, Refinement::Shorter),
-                None => self.generate_answer(openmeet_core::ipc::GenerateAnswerRequest {
-                    question: None,
-                    style: Some(AnswerStyle::Concise),
-                }),
+                None => nothing_yet(),
             },
             VoiceCommand::Detailed => match latest_primary {
                 Some(id) => self.refine(&id, Refinement::Longer),
-                None => self.generate_answer(openmeet_core::ipc::GenerateAnswerRequest {
-                    question: None,
-                    style: Some(AnswerStyle::Detailed),
-                }),
+                None => nothing_yet(),
             },
             VoiceCommand::Ask(text) => self.ask(text),
         };

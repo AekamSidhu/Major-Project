@@ -77,7 +77,7 @@ export function ChipButton({ active, className, children, ...rest }: ChipButtonP
   );
 }
 
-/** Primary call-to-action inside the card (Generate answer, Resume, Retry…). */
+/** Primary call-to-action inside the card (Suggest follow-ups, Resume, Retry…). */
 export function ActionButton({
   primary,
   className,
@@ -147,7 +147,7 @@ export function Dot({ tone, pulse }: { tone: Tone; pulse?: boolean }) {
   );
 }
 
-/** Small section heading ("Suggested answer"), sentence case. */
+/** Small section heading ("Follow-up questions"), sentence case. */
 export function SectionLabel({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <div className={cx("mb-[0.3rem] text-[0.74rem] font-semibold text-muted", className)}>

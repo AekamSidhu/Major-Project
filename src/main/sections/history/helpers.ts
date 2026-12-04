@@ -213,19 +213,19 @@ export function buildQa(record: MeetingRecord): QaView {
   };
 }
 
+const REMOTE_ANSWER_LABEL: Record<Mode, string> = { interviewer: "Candidate’s answer" };
+
 /** Heading for a spoken answer: the user's own answer or the other side's. */
 export function spokenAnswerLabel(role: SpeakerRole, mode: Mode): string {
   if (role === "user") return "Your answer";
-  if (role === "remote") return mode === "candidate" ? "Interviewer’s reply" : "Candidate’s answer";
+  if (role === "remote") return REMOTE_ANSWER_LABEL[mode];
   return "Answer";
 }
 
 const SUGGESTION_KIND_LABELS: Record<SuggestionKind, string> = {
-  answer: "Suggested answer",
   followups: "Follow-ups",
   ask: "Ask OpenMeet",
   refinement: "Refined answer",
-  clarification: "Clarifying questions",
 };
 
 export function suggestionKindLabel(kind: SuggestionKind): string {

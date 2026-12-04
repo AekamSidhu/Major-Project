@@ -37,8 +37,7 @@ pub struct SummaryInput<'a> {
     pub transcript: &'a [TranscriptLine],
     /// Detected questions.
     pub questions: &'a [String],
-    /// Answers given (by the user in candidate mode, the candidate in
-    /// interviewer mode).
+    /// Answers the candidate gave.
     pub answers: &'a [String],
     /// Follow-up questions OpenMeet suggested.
     pub followups: &'a [String],
@@ -64,7 +63,6 @@ how good the answer was), \"claimsToVerify\" (specific, checkable statements suc
 ownership or production experience, quoted or closely paraphrased) and \"unexploredTopics\" (planned \
 or relevant topics that were not discussed)."
         }
-        Mode::Candidate => "",
     };
     format!(
         "Task: write the post-meeting summary for the user as one JSON object with these keys \
@@ -249,11 +247,9 @@ pub fn build(input: &SummaryInput, budget_tokens: usize) -> PromptParts {
     };
     let small = budget / 10;
     let questions_header = match mode {
-        Mode::Candidate => "Questions detected (asked by the interviewer / other participants):",
         Mode::Interviewer => "Questions detected (asked by the user and by the candidate):",
     };
     let answers_header = match mode {
-        Mode::Candidate => "Answers the user gave:",
         Mode::Interviewer => "Answers the candidate gave:",
     };
     let parts_before_transcript = vec![
@@ -377,7 +373,6 @@ pub fn parse(
         _ => String::new(),
     };
     let interviewer = match mode {
-        Mode::Candidate => None,
         Mode::Interviewer => {
             let source = match get(&obj, &["interviewer", "interviewer_notes"]) {
                 Some(Value::Object(m)) => m.clone(),
@@ -480,7 +475,6 @@ pub fn render_markdown(summary: &MeetingSummary, title: &str, mode: Mode) -> Str
     push_section(
         &mut out,
         match mode {
-            Mode::Candidate => "Suggested follow-ups",
             Mode::Interviewer => "Areas to explore next",
         },
         &summary.follow_up_suggestions,
@@ -588,8 +582,6 @@ mod tests {
                 .contains("Backend interview")
         );
         assert!(extract_question(&p.user).is_some());
-        let cand = build(&input(Mode::Candidate, &t, &q, &c), 9000);
-        assert!(!cand.system.contains("claimsToVerify"));
     }
 
     #[test]
@@ -603,7 +595,7 @@ mod tests {
                 )
             })
             .collect();
-        let p = build(&input(Mode::Candidate, &t, &[], &[]), 4000);
+        let p = build(&input(Mode::Interviewer, &t, &[], &[]), 4000);
         assert!(
             estimate_tokens(&p.user) <= 4200,
             "{}",
@@ -653,15 +645,15 @@ mod tests {
         let s = parse(
             "{\"summary\": {\"overview\": \"Talked about Kafka.\", \"keyTopics\": \"- Kafka\\n- Events\"}}",
             "m",
-            Mode::Candidate,
+            Mode::Interviewer,
             "x",
         )
         .unwrap();
         assert_eq!(s.overview, "Talked about Kafka.");
         assert_eq!(s.key_topics, vec!["Kafka", "Events"]);
         assert!(s.interviewer.is_none());
-        assert!(parse("no json", "m", Mode::Candidate, "x").is_none());
-        assert!(parse("{\"overview\": \"\"}", "m", Mode::Candidate, "x").is_none());
+        assert!(parse("no json", "m", Mode::Interviewer, "x").is_none());
+        assert!(parse("{\"overview\": \"\"}", "m", Mode::Interviewer, "x").is_none());
     }
 
     #[test]
@@ -711,7 +703,7 @@ mod tests {
         assert!(md.contains("without an AI model"));
         assert!(md.contains("2026-10-02 15:00 UTC"));
         assert!(!md.contains("## Decisions"));
-        let empty = render_markdown(&MeetingSummary::default(), "", Mode::Candidate);
+        let empty = render_markdown(&MeetingSummary::default(), "", Mode::Interviewer);
         assert!(empty.starts_with("# Meeting summary"));
         assert!(empty.contains("No overview"));
     }

@@ -142,7 +142,6 @@ function DevTools() {
   const notify = useMain((s) => s.notify);
   const [speaker, setSpeaker] = useState<SpeakerRole>("remote");
   const [line, setLine] = useState("");
-  const [question, setQuestion] = useState("How would you design a rate limiter for a public API?");
   const [answer, setAnswer] = useState(
     "I'd start with a token bucket per API key stored in Redis, since it allows short bursts. We used a sliding window at my last job but it was expensive at scale.",
   );
@@ -223,27 +222,6 @@ function DevTools() {
         </Field>
       </form>
       <form
-        onSubmit={submit(() => (question.trim() ? { action: "question", text: question } : null))}
-        className="py-3"
-      >
-        <Field
-          label="Incoming question"
-          description="Spoken by the other person; triggers detection and (in candidate mode) a suggestion."
-        >
-          <div className="flex gap-2">
-            <TextInput
-              aria-label="Question"
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              className="h-8.5 flex-1"
-            />
-            <Button type="submit" disabled={!live || !question.trim()}>
-              Ask
-            </Button>
-          </div>
-        </Field>
-      </form>
-      <form
         onSubmit={submit(() =>
           answer.trim() ? { action: "candidate_answer", text: answer } : null,
         )}
@@ -251,7 +229,7 @@ function DevTools() {
       >
         <Field
           label="Candidate answer"
-          description="Interviewer mode: a finished candidate answer that triggers follow-ups."
+          description="A finished candidate answer that triggers follow-ups."
         >
           <TextArea
             aria-label="Candidate answer"

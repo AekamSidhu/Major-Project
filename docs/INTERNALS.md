@@ -185,7 +185,7 @@ pub struct DetectionResult {
     pub requires_response: bool,
     pub segment_ids: Vec<Id>,     // segments composing `question`
     pub supersedes: Option<Id>,   // id of `last_question` when this continues it
-    pub ambiguous: bool,          // heuristics unsure (≈0.35..0.65) → semantic check worthwhile
+    pub ambiguous: bool,          // heuristics unsure (≈0.35..0.65)
     pub signals: Vec<String>,     // machine-readable reasons ("question_mark", "wh_start", "aux_inversion",
                                   // "imperative_request", "embedded_question", "negative:reported", ...)
 }
@@ -331,15 +331,8 @@ pub struct PromptContext {
 /// transcript tail > retrieved > summary > profile > topics).
 pub fn render_context(ctx: &PromptContext, budget_tokens: usize) -> String;
 
-pub mod candidate_answer {
-    pub const ID: &str = "candidate-answer";
-    pub fn build(ctx: &PromptContext, question: &str, category: QuestionCategory,
-                 style: AnswerStyle, length: ResponseLength, budget_tokens: usize) -> PromptParts;
+pub mod sections {   // parser for the [[SECTION]] output of Ask OpenMeet and refinements
     pub fn parse(text: &str) -> AnswerSections;
-}
-pub mod candidate_clarification {   // ambiguous questions → clarifying questions
-    pub const ID: &str = "candidate-clarification";
-    pub fn build(ctx: &PromptContext, question: &str, budget_tokens: usize) -> PromptParts;
 }
 pub mod refine {
     pub const ID: &str = "answer-refine";
@@ -371,14 +364,6 @@ pub mod interviewer_followup {
         pub fn finish(&mut self) -> Vec<FollowupItem>;
     }
 }
-pub mod question_detection {
-    pub const ID: &str = "question-detection";
-    pub fn build(text: &str, recent: &[TranscriptLine], mode: Mode) -> PromptParts;
-    #[derive(Debug, Clone, PartialEq)]
-    pub struct SemanticClassification { pub is_question: bool, pub confidence: f32, pub question: String,
-                                        pub category: QuestionCategory, pub requires_response: bool }
-    pub fn parse(text: &str) -> Option<SemanticClassification>;   // tolerant JSON extraction
-}
 pub mod context_compression {
     pub const ID: &str = "context-compression";
     pub fn build(previous_summary: &str, transcript: &[TranscriptLine], mode: Mode) -> PromptParts;
@@ -409,32 +394,29 @@ pub mod topic_analysis {
 }
 ```
 
-**Candidate answer output format** (streamed; the overlay renders sections
+**Ask OpenMeet output format** (streamed; the overlay renders sections
 progressively, so the format must be line-oriented and stable). Each section
 starts with a marker alone on its own line:
 
 ```
 [[STRUCTURE]]      optional numbered outline (system design / multi-step questions)
-[[ANSWER]]         the suggested answer, natural spoken language, first person only
-                   when grounded in the profile
+[[ANSWER]]         the answer, in plain language
 [[KEY_POINTS]]     "- " bullets (2-5)
 [[EXAMPLE]]        optional
-[[FOLLOW_UP]]      optional question the user could ask back
+[[FOLLOW_UP]]      optional question the user could ask next
 [[BASIS]]          optional: "Known from context: …", "Inference: …", "Suggested framing: …"
 [[CAVEAT]]         required when context is insufficient:
                    "Context insufficient — verify before using."
 ```
-Answer rules baked into the system prompt: relevance, factuality, brevity,
-natural speech; **never invent** employment history, projects, credentials,
-metrics, technologies or accomplishments — only use facts from `<profile>` and
-the transcript; mark inference vs. framing; if there is not enough context say
+Rules baked into the system prompt: relevance, factuality, brevity; **never
+invent** facts — only use what is in `<profile>`, the screen and the
+transcript; never evaluate the candidate; mark inference vs. framing; if there is not enough context say
 "I don't have enough context to answer this reliably." in [[CAVEAT]]; never
 reveal hidden reasoning; "show reasoning" (ShowRationale refinement) means a
 short [[BASIS]] of key considerations. Styles: concise, detailed, technical,
 simple, STAR (Situation/Task/Action/Result labels inside [[ANSWER]]),
-example-driven, step-by-step. Clarification output uses `[[CLARIFY]]` with
-"- " bullets plus `[[ANSWER]]` describing what is ambiguous. Ask OpenMeet
-output uses `[[ANSWER]]` (+ optional `[[KEY_POINTS]]`).
+example-driven, step-by-step. Refinements (shorter, longer, …) rewrite a
+previous response in the same sections.
 
 **Interviewer follow-up output format**: NDJSON, one JSON object per line, no
 prose:
@@ -527,13 +509,8 @@ pub fn demo_llm(scenario_id: &str) -> MockLlmProvider;
 ```
 Scenarios: `rate-limiter-interviewer` (interviewer mode: "How would you design a
 rate limiter?" → candidate: "I'd probably use Redis…" → follow-ups about
-consistency guarantees, multi-region behaviour, Redis unavailability),
-`url-shortener-candidate` (candidate mode: "How would you design a URL
-shortener?" → structured answer: requirements, API, short-code generation,
-storage, caching, scaling, failure handling), `architecture-screen` (candidate
-mode with a screen showing "API → Queue → Workers → DB" and the question "Why did
-you choose this architecture?" after earlier discussion of asynchronous
-processing). Each script ~6–12 steps with realistic delays (1–4 s).
+consistency guarantees, multi-region behaviour, Redis unavailability). The
+script has ~6–12 steps with realistic delays (1–4 s).
 
 ---
 

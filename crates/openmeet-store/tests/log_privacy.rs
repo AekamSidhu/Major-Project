@@ -71,7 +71,6 @@ fn logs_and_errors_never_contain_meeting_content() {
         db.load_embeddings("m1").unwrap();
         db.list_meetings(10, 0).unwrap();
         let mut settings = Settings::default();
-        settings.profile.background = secret("profile background");
         settings.profile.custom_instructions = secret("instructions");
         db.save_settings(&settings).unwrap();
         db.load_settings().unwrap();
@@ -136,19 +135,19 @@ fn logs_and_errors_never_contain_meeting_content() {
         // Unusable and partially incompatible settings documents.
         raw.execute(
             "UPDATE settings SET value = ?1",
-            [format!("{{\"profile\": {{\"background\": \"{SECRET}\"")],
+            [format!("{{\"profile\": {{\"customInstructions\": \"{SECRET}\"")],
         )
         .unwrap();
         assert_eq!(db.load_settings().unwrap(), None);
         raw.execute(
             "UPDATE settings SET value = ?1",
             [format!(
-                "{{\"mode\": \"{SECRET}\", \"profile\": {{\"background\": \"{SECRET}\"}}}}"
+                "{{\"mode\": \"{SECRET}\", \"profile\": {{\"customInstructions\": \"{SECRET}\"}}}}"
             )],
         )
         .unwrap();
         let salvaged = db.load_settings().unwrap().unwrap();
-        assert!(salvaged.profile.background.contains(SECRET));
+        assert!(salvaged.profile.custom_instructions.contains(SECRET));
         drop(raw);
 
         db.delete_all_meeting_data().unwrap();

@@ -20,15 +20,14 @@ use openmeet_core::providers::{
     VisionProvider, VisionRequest, VisionResult,
 };
 use openmeet_core::types::{
-    AnswerSections, ProviderInfo, ProviderLocation, QuestionCategory, RequestKind,
+    AnswerSections, ProviderInfo, ProviderLocation, RequestKind,
 };
 use parking_lot::Mutex;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 use crate::claims::{extract_entities, extract_metrics};
-use crate::detect::{classify_category, split_parts};
-use crate::prompts::candidate_answer;
+use crate::prompts::sections;
 use crate::prompts::shared::{extract_block, extract_block_items, extract_field, extract_question};
 use crate::text::{
     HashingEmbedder, estimate_tokens, lexical_similarity, split_sentences, truncate_to_tokens,
@@ -303,83 +302,6 @@ fn short(q: &str) -> String {
     truncate_to_tokens(q.trim(), 30)
 }
 
-const INSUFFICIENT: &str = "Context insufficient — verify before using. I don't have enough context about your own experience to answer this reliably; add your background in Settings → Profile.";
-
-fn candidate_answer_text(question: &str, category: QuestionCategory) -> String {
-    let entities = extract_entities(question);
-    let tech = entities.first().cloned();
-    let q = short(question);
-    let mut s = AnswerSections::default();
-    match category {
-        QuestionCategory::SystemDesign => {
-            s.structure = vec![
-                "Clarify requirements and expected scale".into(),
-                "Define the API and data model".into(),
-                "Sketch the high-level components".into(),
-                "Choose storage and caching".into(),
-                "Plan for scaling and failure handling".into(),
-            ];
-            s.answer = format!(
-                "I'd start by clarifying the expected scale and the read/write ratio, because that drives every later choice. Then I'd define a small API, sketch the main components{}, and walk through how data flows between them. Finally I'd cover how it scales, what fails first, and how I'd monitor it.",
-                tech.as_ref()
-                    .map(|t| format!(" (including where {t} fits)"))
-                    .unwrap_or_default()
-            );
-            s.key_points = vec![
-                "State assumptions out loud before designing".into(),
-                "Keep the first version simple, then scale the bottleneck".into(),
-                "Name the trade-offs (consistency, cost, latency) explicitly".into(),
-            ];
-            s.follow_up = Some("What scale and latency targets should I design for?".into());
-            s.basis = Some("Suggested framing: a standard system-design structure, not taken from your own experience.".into());
-        }
-        QuestionCategory::Behavioral
-        | QuestionCategory::Experience
-        | QuestionCategory::Leadership => {
-            s.answer = "A good structure here: briefly set the situation and your responsibility, describe the specific actions you took, and finish with a concrete result and what you learned.".into();
-            s.key_points = vec![
-                "Situation and your role, in one or two sentences".into(),
-                "Two or three specific actions you personally took".into(),
-                "A measurable result and the lesson you took away".into(),
-            ];
-            s.basis = Some("Suggested framing: STAR structure. The details must come from your own experience.".into());
-            s.caveat = Some(INSUFFICIENT.into());
-        }
-        QuestionCategory::Tradeoff => {
-            s.answer = format!(
-                "I'd frame it as a trade-off: what problem we needed to solve, the options we compared{}, what each one costs, and why the chosen option fit our constraints best — plus what would make me revisit the decision.",
-                tech.as_ref()
-                    .map(|t| format!(" (for example {t} versus a simpler alternative)"))
-                    .unwrap_or_default()
-            );
-            s.key_points = vec![
-                "Start from the requirement, not the technology".into(),
-                "Compare at least two realistic alternatives".into(),
-                "Be explicit about what you gave up".into(),
-            ];
-            s.basis = Some("Inference: answer structure only; check the specifics against what actually happened.".into());
-        }
-        _ => {
-            s.answer = format!(
-                "Here's how I'd approach \"{q}\": give the short answer first, then one concrete detail{}, and close with the main trade-off or risk.",
-                tech.as_ref()
-                    .map(|t| format!(" about {t}"))
-                    .unwrap_or_default()
-            );
-            s.key_points = vec![
-                "Lead with the direct answer".into(),
-                "Support it with one specific detail or example".into(),
-                "Mention the main trade-off".into(),
-            ];
-            s.basis = Some(
-                "Suggested framing: generic structure; fill in specifics you know to be true."
-                    .into(),
-            );
-        }
-    }
-    render_sections(&s)
-}
-
 fn ask_text(question: &str) -> String {
     let entities = extract_entities(question);
     let mut s = AnswerSections {
@@ -404,7 +326,7 @@ fn ask_text(question: &str) -> String {
 fn refine_text(user: &str) -> String {
     let previous = extract_block(user, "previous_answer").unwrap_or_default();
     let change = extract_field(user, "Requested change").unwrap_or_else(|| "regenerate".into());
-    let mut s = candidate_answer::parse(&previous);
+    let mut s = sections::parse(&previous);
     if s.answer.trim().is_empty() {
         s.answer = previous.trim().to_string();
     }
@@ -449,13 +371,6 @@ fn refine_text(user: &str) -> String {
         _ => {}
     }
     render_sections(&s)
-}
-
-fn clarification_text(question: &str) -> String {
-    format!(
-        "[[CLARIFY]]\n- What scale or constraints should I assume?\n- Is the focus on design, implementation or past experience?\n- Is there a specific part of \"{}\" you want me to go deeper on?\n[[ANSWER]]\nThe question can be read in more than one way; asking one short clarifying question first will make the answer more relevant.\n",
-        short(question)
-    )
 }
 
 /// A follow-up that fits the kind of technology mentioned.
@@ -668,19 +583,6 @@ fn summary_text(user: &str) -> String {
     obj.to_string()
 }
 
-fn classification_text(user: &str) -> String {
-    let utterance = extract_block(user, "latest_utterance").unwrap_or_default();
-    let is_q = !split_parts(&utterance).is_empty() || utterance.trim_end().ends_with('?');
-    json!({
-        "is_question": is_q,
-        "confidence": if is_q { 0.8 } else { 0.2 },
-        "question": utterance.trim(),
-        "category": classify_category(&utterance).as_str(),
-        "requires_response": is_q,
-    })
-    .to_string()
-}
-
 fn compression_text(user: &str) -> String {
     let previous = extract_block(user, "summary").unwrap_or_default();
     let transcript = extract_block(user, "transcript").unwrap_or_default();
@@ -763,18 +665,10 @@ pub(crate) fn default_response(request: &LlmRequest) -> String {
     let user = user_text(request);
     let question = extract_question(&user).unwrap_or_default();
     match request.kind {
-        RequestKind::CandidateAnswer => {
-            let category = extract_field(&user, "Question category")
-                .and_then(|c| QuestionCategory::parse_lenient(&c))
-                .unwrap_or_else(|| classify_category(&question));
-            candidate_answer_text(&question, category)
-        }
         RequestKind::AskAi => ask_text(&question),
         RequestKind::Refinement => refine_text(&user),
-        RequestKind::Clarification => clarification_text(&question),
         RequestKind::InterviewerFollowups => followup_text(&user),
         RequestKind::Summary => summary_text(&user),
-        RequestKind::QuestionClassification => classification_text(&user),
         RequestKind::Compression => compression_text(&user),
         RequestKind::ScreenAnalysis => screen_text(&user),
         RequestKind::TopicAnalysis => topic_analysis_text(&user),
@@ -975,10 +869,10 @@ mod tests {
     use crate::prompts::interviewer_followup::{FollowupItem, FollowupStreamParser};
     use crate::prompts::{
         PromptContext, context_compression, interviewer_followup, meeting_summary,
-        question_detection, refine, screen_analysis, topic_analysis,
+        refine, screen_analysis, topic_analysis,
     };
     use openmeet_core::providers::ChatMessage;
-    use openmeet_core::types::{AnswerStyle, Mode, Refinement, ResponseLength, Topic, TopicStatus};
+    use openmeet_core::types::{AnswerStyle, Mode, Refinement, Topic, TopicStatus};
 
     fn req(kind: RequestKind, system: String, user: String) -> LlmRequest {
         LlmRequest {
@@ -995,50 +889,6 @@ mod tests {
 
     async fn collect(p: &MockLlmProvider, r: LlmRequest) -> Result<String, ProviderError> {
         openmeet_core::providers::complete_text(p, r, CancellationToken::new()).await
-    }
-
-    #[tokio::test]
-    async fn candidate_answers_parse_into_sections() {
-        let ctx = PromptContext::default();
-        for (q, cat) in [
-            (
-                "How would you design a URL shortener?",
-                QuestionCategory::SystemDesign,
-            ),
-            (
-                "Tell me about a time you disagreed with your manager.",
-                QuestionCategory::Behavioral,
-            ),
-            ("Why did you choose Kafka?", QuestionCategory::Tradeoff),
-            ("How does a B-tree index work?", QuestionCategory::Technical),
-        ] {
-            let p = candidate_answer::build(
-                &ctx,
-                q,
-                cat,
-                AnswerStyle::Concise,
-                ResponseLength::Medium,
-                2000,
-            );
-            let text = collect(
-                &MockLlmProvider::new(),
-                req(RequestKind::CandidateAnswer, p.system, p.user),
-            )
-            .await
-            .unwrap();
-            let s = candidate_answer::parse(&text);
-            assert!(!s.answer.is_empty(), "{q}");
-            assert!(!s.key_points.is_empty(), "{q}");
-            if cat == QuestionCategory::SystemDesign {
-                assert!(!s.structure.is_empty());
-            }
-            if cat == QuestionCategory::Behavioral {
-                assert!(
-                    s.caveat.unwrap().contains("Context insufficient"),
-                    "never invents personal history"
-                );
-            }
-        }
     }
 
     #[tokio::test]
@@ -1124,16 +974,7 @@ mod tests {
         assert!(s.overview.contains("Backend interview"));
         assert!(s.interviewer.is_some());
 
-        let p = question_detection::build("so how did you scale it", &[], Mode::Candidate);
-        let text = collect(
-            &MockLlmProvider::new(),
-            req(RequestKind::QuestionClassification, p.system, p.user),
-        )
-        .await
-        .unwrap();
-        assert!(question_detection::parse(&text).unwrap().is_question);
-
-        let p = context_compression::build("", &[], Mode::Candidate);
+        let p = context_compression::build("", &[], Mode::Interviewer);
         let text = collect(
             &MockLlmProvider::new(),
             req(RequestKind::Compression, p.system, p.user),
@@ -1186,7 +1027,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let s = candidate_answer::parse(&text);
+        let s = sections::parse(&text);
         assert_eq!(s.answer, "First sentence.");
         assert_eq!(s.key_points.len(), 2);
         let p = refine::build(
@@ -1203,7 +1044,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(candidate_answer::parse(&text).example.is_some());
+        assert!(sections::parse(&text).example.is_some());
     }
 
     #[tokio::test]

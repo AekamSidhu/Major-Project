@@ -34,7 +34,7 @@ const STREAM: &str = concat!(
 );
 
 fn request(latency: bool) -> LlmRequest {
-    let mut r = LlmRequest::new(RequestKind::CandidateAnswer, "You are helpful.", "Hi there");
+    let mut r = LlmRequest::new(RequestKind::AskAi, "You are helpful.", "Hi there");
     r.temperature = Some(0.4);
     r.max_output_tokens = 1000;
     r.latency_sensitive = latency;
