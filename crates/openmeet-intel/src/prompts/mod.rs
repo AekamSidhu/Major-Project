@@ -22,12 +22,15 @@ pub mod ask;
 pub mod candidate_answer;
 pub mod candidate_clarification;
 pub mod context_compression;
+pub mod integrity_reference;
 pub mod interviewer_followup;
 pub mod meeting_summary;
 pub mod question_detection;
 pub mod refine;
 pub mod screen_analysis;
 pub mod topic_analysis;
+pub mod workplace_catchup;
+pub mod workplace_minutes;
 
 mod context;
 pub(crate) mod shared;

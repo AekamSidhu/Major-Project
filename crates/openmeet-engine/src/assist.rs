@@ -14,15 +14,22 @@ use openmeet_core::ipc::{ActiveRequestView, GenerateAnswerRequest};
 use openmeet_core::providers::{ChatMessage, LlmChunk, LlmProvider, LlmRequest};
 use openmeet_core::types::*;
 use openmeet_intel::claims::extract_claims;
-use openmeet_intel::detect::{DetectionResult, classify_category, has_deictic_reference};
+use openmeet_intel::detect::{
+    DetectionResult, addressed_to_listener, classify_category, has_deictic_reference,
+};
 use openmeet_intel::export::extractive_summary;
 use openmeet_intel::prompts::interviewer_followup::{FollowupItem, FollowupStreamParser};
 use openmeet_intel::prompts::{
     PromptContext, PromptParts, TranscriptLine, ask as ask_prompt, candidate_answer,
     candidate_clarification, context_compression, interviewer_followup, meeting_summary,
-    question_detection, refine as refine_prompt, topic_analysis,
+    question_detection, refine as refine_prompt, topic_analysis, workplace_catchup,
+    workplace_minutes,
 };
 use openmeet_intel::text::{cosine, lexical_similarity, tail_to_tokens, truncate_to_tokens};
+use openmeet_intel::workplace::{
+    decision_lines, extractive_catch_up, extractive_minutes, extractive_minutes_from_board,
+    render_minutes_markdown,
+};
 use tokio_util::sync::CancellationToken;
 
 use crate::conversation::remember_answer;
@@ -72,6 +79,20 @@ enum Builder {
         refinement: Refinement,
         style: AnswerStyle,
     },
+    /// Workplace "Catch me up": the window and the board, owned.
+    CatchUp(CatchUpData),
+}
+
+/// What the catch-up prompt is built from (copied out of the runtime).
+struct CatchUpData {
+    minutes: u32,
+    lines: Vec<TranscriptLine>,
+    earlier: String,
+    decisions: Vec<String>,
+    action_items: Vec<ActionItem>,
+    questions: Vec<OpenQuestion>,
+    /// The recap extracted from the same data, used when no model is available.
+    fallback: String,
 }
 
 impl Builder {
@@ -85,6 +106,17 @@ impl Builder {
             } => candidate_answer::build(ctx, question, *category, *style, *length, budget),
             Builder::Clarify { question } => candidate_clarification::build(ctx, question, budget),
             Builder::Ask { prompt } => ask_prompt::build(ctx, prompt, budget),
+            Builder::CatchUp(data) => workplace_catchup::build(
+                &workplace_catchup::CatchUpInput {
+                    minutes: data.minutes,
+                    transcript: &data.lines,
+                    earlier_summary: &data.earlier,
+                    decisions: &data.decisions,
+                    action_items: &data.action_items,
+                    questions: &data.questions,
+                },
+                budget,
+            ),
             Builder::Refine {
                 question,
                 previous,
@@ -396,7 +428,70 @@ pub(crate) fn refine(
     )
 }
 
+/// "Catch me up" (workplace mode): what was said and decided in the last
+/// `minutes`, streamed as a suggestion into the primary slot.
+pub(crate) fn catch_up(engine: &Engine, minutes: u32) -> Result<Id, CoreError> {
+    let minutes = minutes.clamp(1, 60);
+    let data = {
+        let st = engine.inner.state.lock();
+        let rt = st
+            .runtime
+            .as_ref()
+            .filter(|r| r.meeting.mode == Mode::Workplace && r.state().is_live())
+            .ok_or_else(|| {
+                CoreError::InvalidState("Catch me up works during a workplace meeting.".into())
+            })?;
+        let window_ms = i64::from(minutes) * 60_000;
+        let since_ms = (rt.now_rel() - window_ms).max(0);
+        let since_unix = now_ms() - window_ms;
+        let board = rt.workplace.board();
+        let lines = rt.lines_since(since_ms);
+        let fallback = extractive_catch_up(&lines, &board, minutes, since_ms, since_unix);
+        CatchUpData {
+            minutes,
+            lines,
+            earlier: rt.memory.long_term_summary.clone(),
+            decisions: decision_lines(&board.decisions, Some(since_unix)),
+            action_items: board
+                .action_items
+                .iter()
+                .filter(|a| a.created_at >= since_unix)
+                .cloned()
+                .collect(),
+            questions: board
+                .open_questions
+                .iter()
+                .filter(|q| q.asked_at_ms >= since_ms || !q.answered)
+                .cloned()
+                .collect(),
+            fallback,
+        }
+    };
+    let style = engine.style();
+    start_primary(
+        engine,
+        PrimarySpec {
+            kind: RequestKind::CatchUp,
+            suggestion_kind: SuggestionKind::CatchUp,
+            question_id: None,
+            // The overlay heading shows the window ("Last 5 minutes").
+            question_text: Some(format!("Last {minutes} minutes")),
+            category: None,
+            style: Some(style),
+            parent_id: None,
+            query: "recent discussion, decisions and action items".to_string(),
+            detected_at: None,
+            builder: Builder::CatchUp(data),
+        },
+    )
+}
+
 pub(crate) fn generate_followups(engine: &Engine) -> Result<Id, CoreError> {
+    if engine.mode() == Mode::Workplace {
+        return Err(CoreError::InvalidState(
+            "Follow-up questions are for interviews. Workplace meetings get a follow-up message in the minutes.".into(),
+        ));
+    }
     if engine.mode() == Mode::Candidate {
         return ask(engine, CANDIDATE_QUESTIONS_PROMPT.to_string());
     }
@@ -574,7 +669,7 @@ async fn stream_text(
 }
 
 /// Collects a full response (background work).
-async fn complete(
+pub(crate) async fn complete(
     ticket: &RequestTicket,
     llm: Arc<dyn LlmProvider>,
     request: LlmRequest,
@@ -668,6 +763,12 @@ fn start_primary(engine: &Engine, spec: PrimarySpec) -> Result<Id, CoreError> {
         }
     }
     let Some(llm) = llm else {
+        if let Builder::CatchUp(data) = &spec.builder {
+            // No AI provider: the recap is extracted from the transcript and board.
+            let text = data.fallback.clone();
+            complete_without_model(engine, &ticket, &spec, text);
+            return Ok(ticket.id);
+        }
         let msg = "AI provider unavailable. Check provider settings.".to_string();
         engine
             .inner
@@ -686,6 +787,52 @@ fn start_primary(engine: &Engine, spec: PrimarySpec) -> Result<Id, CoreError> {
         .handle
         .spawn(async move { run_primary(engine2, ticket, llm, spec).await });
     Ok(id)
+}
+
+/// Completes a request with text built locally (no model): stored and shown
+/// as a suggestion from the "extractive" provider.
+fn complete_without_model(
+    engine: &Engine,
+    ticket: &RequestTicket,
+    spec: &PrimarySpec,
+    text: String,
+) {
+    let suggestion = Suggestion {
+        id: ticket.id.clone(),
+        meeting_id: engine.current_meeting_id(),
+        kind: spec.suggestion_kind,
+        question_id: spec.question_id.clone(),
+        question_text: spec.question_text.clone(),
+        category: spec.category,
+        style: spec.style,
+        parent_id: spec.parent_id.clone(),
+        prompt_id: String::new(),
+        prompt_version: 0,
+        content: text.clone(),
+        followups: Vec::new(),
+        provider: "extractive".to_string(),
+        model: String::new(),
+        created_at: now_ms(),
+        completed_at: Some(now_ms()),
+        pinned: false,
+    };
+    store_suggestion(engine, &suggestion);
+    engine.inner.requests.emit_if_current(
+        ticket,
+        MeetingEvent::AnswerComplete {
+            request_id: ticket.id.clone(),
+            suggestion,
+        },
+    );
+    engine
+        .inner
+        .requests
+        .set_state(ticket, AnswerState::Complete, None);
+    update_view(engine, &ticket.id, |v| {
+        v.state = AnswerState::Complete;
+        v.error = None;
+        v.text = text;
+    });
 }
 
 async fn run_primary(
@@ -723,6 +870,7 @@ async fn run_primary(
         temperature: Some(settings.ai.llm.temperature),
         json_output: false,
         latency_sensitive: true,
+        seed: None,
     };
     set(AnswerState::Requesting, None);
     let info = llm.info();
@@ -926,6 +1074,7 @@ async fn run_followups(
         temperature: Some(settings.ai.llm.temperature),
         json_output: true,
         latency_sensitive: true,
+        seed: None,
     };
     rm.set_state(&ticket, AnswerState::Requesting, None);
     let info = llm.info();
@@ -960,10 +1109,10 @@ async fn run_followups(
                     });
                     {
                         let mut st = engine.inner.state.lock();
-                        if let Some(rt) = st.runtime.as_mut() {
-                            if rt.latest_followups_request.as_deref() == Some(ticket.id.as_str()) {
-                                rt.latest_followups = accepted.clone();
-                            }
+                        if let Some(rt) = st.runtime.as_mut()
+                            && rt.latest_followups_request.as_deref() == Some(ticket.id.as_str())
+                        {
+                            rt.latest_followups = accepted.clone();
                         }
                     }
                     rm.emit_if_current(
@@ -1148,6 +1297,7 @@ pub(crate) fn spawn_semantic_check(
             temperature: Some(0.0),
             json_output: true,
             latency_sensitive: true,
+            seed: None,
         };
         engine
             .inner
@@ -1174,7 +1324,7 @@ pub(crate) fn spawn_semantic_check(
         let settings = engine.settings();
         let mut persist_ops = Vec::new();
         let mut embed_jobs: Vec<EmbedJob> = Vec::new();
-        let (question, store) = {
+        let (question, store, board) = {
             let mut st = engine.inner.state.lock();
             let Some(rt) = st
                 .runtime
@@ -1227,7 +1377,12 @@ pub(crate) fn spawn_semantic_check(
                 text: format!("{} asked: {}", rt.speaker_label(q.speaker_role), q.question),
                 at_ms: segment.start_time,
             });
-            (q, rt.store.clone())
+            // Workplace mode: the confirmed question joins the live board.
+            let board = (rt.mode() == Mode::Workplace).then(|| {
+                rt.workplace.add_confirmed_question(&q, segment.start_time);
+                rt.workplace.board()
+            });
+            (q, rt.store.clone(), board)
         };
         for op in persist_ops {
             engine.persist(&store, op);
@@ -1238,7 +1393,21 @@ pub(crate) fn spawn_semantic_check(
         engine.emit(MeetingEvent::QuestionDetected {
             question: question.clone(),
         });
-        if settings.assistant.auto_answer && engine.mode() == Mode::Candidate {
+        if let Some(board) = board {
+            engine.emit(MeetingEvent::WorkplaceUpdated { board });
+        }
+        // Suggestions: candidate mode always; workplace mode only for questions
+        // put to the user (never for the user's own questions).
+        let suggest = match engine.mode() {
+            Mode::Candidate => true,
+            Mode::Workplace => {
+                question.requires_response
+                    && question.speaker_role != SpeakerRole::User
+                    && addressed_to_listener(&question.question)
+            }
+            Mode::Interviewer => false,
+        };
+        if settings.assistant.auto_answer && suggest {
             let _ = answer_question(&engine, &question, engine.style());
         }
     });
@@ -1279,6 +1448,7 @@ pub(crate) fn spawn_compression(
                     temperature: Some(0.1),
                     json_output: false,
                     latency_sensitive: false,
+                    seed: None,
                 };
                 engine
                     .inner
@@ -1302,11 +1472,11 @@ pub(crate) fn spawn_compression(
         let summary = llm_summary.unwrap_or_else(|| extractive_compress(&previous, &lines));
         {
             let mut st = engine.inner.state.lock();
-            if let Some(rt) = st.runtime.as_mut().filter(|r| r.meeting.id == meeting_id) {
-                if until_ms > rt.memory.summarized_until_ms {
-                    rt.memory.long_term_summary = summary;
-                    rt.memory.summarized_until_ms = until_ms;
-                }
+            if let Some(rt) = st.runtime.as_mut().filter(|r| r.meeting.id == meeting_id)
+                && until_ms > rt.memory.summarized_until_ms
+            {
+                rt.memory.long_term_summary = summary;
+                rt.memory.summarized_until_ms = until_ms;
             }
         }
         engine
@@ -1377,6 +1547,7 @@ pub(crate) fn spawn_topic_analysis(
             temperature: Some(0.1),
             json_output: true,
             latency_sensitive: false,
+            seed: None,
         };
         let result = complete(&ticket, llm, request, Duration::from_secs(60)).await;
         engine.inner.requests.set_state(
@@ -1436,15 +1607,18 @@ pub(crate) fn spawn_meeting_summary(engine: Engine, meeting_id: String) {
             .as_ref()
             .filter(|r| r.meeting.id == meeting_id)
             .map(|rt| {
+                // Workplace minutes without a model are built from the live board.
+                let board = (rt.meeting.mode == Mode::Workplace).then(|| rt.workplace.board());
                 (
                     rt.to_record(),
                     rt.memory.long_term_summary.clone(),
                     rt.gaps.clone(),
                     rt.store.clone(),
+                    board,
                 )
             })
     };
-    let Some((record, long_term, gaps, store)) = snapshot else {
+    let Some((record, long_term, gaps, store, board)) = snapshot else {
         return;
     };
     let cancel = CancellationToken::new();
@@ -1459,7 +1633,7 @@ pub(crate) fn spawn_meeting_summary(engine: Engine, meeting_id: String) {
             None
         } else {
             tokio::select! {
-                s = summarize_with(&engine, &record, llm, &long_term, &gaps) => Some(s),
+                s = summarize_with(&engine, &record, llm, &long_term, &gaps, board.as_ref()) => Some(s),
                 _ = cancel.cancelled() => None,
             }
         };
@@ -1504,7 +1678,137 @@ pub(crate) fn spawn_meeting_summary(engine: Engine, meeting_id: String) {
 }
 
 pub(crate) async fn summarize_record(engine: &Engine, record: &MeetingRecord) -> MeetingSummary {
-    summarize_with(engine, record, engine.llm(), "", &[]).await
+    summarize_with(engine, record, engine.llm(), "", &[], None).await
+}
+
+/// Workplace minutes: the minutes prompt when a model is available, otherwise
+/// (or when its output is unusable) the extractive minutes.
+async fn summarize_minutes(
+    engine: &Engine,
+    record: &MeetingRecord,
+    llm: Option<Arc<dyn LlmProvider>>,
+    long_term: &str,
+    board: Option<&WorkplaceBoard>,
+) -> MeetingSummary {
+    let Some(llm) = llm else {
+        return extractive_without_model(record, board);
+    };
+    let mode = Mode::Workplace;
+    let lines: Vec<TranscriptLine> = record
+        .segments
+        .iter()
+        .filter(|s| s.is_final)
+        .map(|s| TranscriptLine {
+            speaker: s.speaker_role.label(mode).to_string(),
+            text: s.text.clone(),
+            at_ms: s.start_time,
+        })
+        .collect();
+    let decision_claims: Vec<Claim> = record
+        .claims
+        .iter()
+        .filter(|c| c.kind == ClaimKind::Decision)
+        .cloned()
+        .collect();
+    let decisions = decision_lines(&decision_claims, None);
+    let questions: Vec<OpenQuestion> = record
+        .questions
+        .iter()
+        .map(|q| {
+            let answer = record
+                .answers
+                .iter()
+                .find(|a| a.question_id.as_deref() == Some(q.id.as_str()));
+            OpenQuestion {
+                id: q.id.clone(),
+                question: q.question.clone(),
+                speaker_role: q.speaker_role,
+                addressed_to_you: q.speaker_role != SpeakerRole::User,
+                asked_at_ms: (q.detected_at - record.meeting.started_at).max(0),
+                answered: answer.is_some(),
+                answer: answer.map(|a| a.text.chars().take(120).collect()),
+                deferred: false,
+            }
+        })
+        .collect();
+    let observations: Vec<String> = record
+        .observations
+        .iter()
+        .map(|o| o.description.clone())
+        .collect();
+    let title = record.meeting.title.clone();
+    let input = workplace_minutes::MinutesInput {
+        title: &title,
+        long_term_summary: long_term,
+        transcript: &lines,
+        decisions: &decisions,
+        action_items: &record.action_items,
+        questions: &questions,
+        topics: &record.topics,
+        observations: &observations,
+    };
+    let parts = workplace_minutes::build(&input, 9000);
+    let ticket = engine
+        .inner
+        .requests
+        .begin(RequestSlot::Background, RequestKind::Summary, |_| None);
+    let info = llm.info();
+    let request = LlmRequest {
+        request_id: ticket.id.clone(),
+        kind: RequestKind::Summary,
+        system: parts.system,
+        messages: vec![ChatMessage::user(parts.user)],
+        max_output_tokens: 3000,
+        temperature: Some(0.2),
+        json_output: true,
+        latency_sensitive: false,
+        seed: None,
+    };
+    engine
+        .inner
+        .requests
+        .set_state(&ticket, AnswerState::Requesting, None);
+    let result = complete(&ticket, llm, request, Duration::from_secs(180)).await;
+    llm_health(engine, &result);
+    let generated_by = format!("{}/{}", info.id, info.model);
+    let parsed = result
+        .as_ref()
+        .ok()
+        .and_then(|t| workplace_minutes::parse(t, &record.meeting.id, &title, &generated_by));
+    engine.inner.requests.set_state(
+        &ticket,
+        if parsed.is_some() {
+            AnswerState::Complete
+        } else {
+            AnswerState::Failed
+        },
+        None,
+    );
+    match parsed {
+        Some(mut s) => {
+            s.markdown = render_minutes_markdown(&s, &title);
+            s
+        }
+        None => {
+            engine.notice(
+                NoticeLevel::Warning,
+                "The AI minutes could not be generated; created basic minutes instead.",
+                Some(Component::Llm),
+            );
+            extractive_without_model(record, board)
+        }
+    }
+}
+
+/// Workplace minutes without a model: from the live board when there is one.
+fn extractive_without_model(
+    record: &MeetingRecord,
+    board: Option<&WorkplaceBoard>,
+) -> MeetingSummary {
+    match board {
+        Some(b) => extractive_minutes_from_board(record, b),
+        None => extractive_minutes(record),
+    }
 }
 
 fn fallback_summary(record: &MeetingRecord, gaps: &[String]) -> MeetingSummary {
@@ -1540,8 +1844,12 @@ async fn summarize_with(
     llm: Option<Arc<dyn LlmProvider>>,
     long_term: &str,
     gaps: &[String],
+    board: Option<&WorkplaceBoard>,
 ) -> MeetingSummary {
     let mode = record.meeting.mode;
+    if mode == Mode::Workplace {
+        return summarize_minutes(engine, record, llm, long_term, board).await;
+    }
     let Some(llm) = llm else {
         return fallback_summary(record, gaps);
     };
@@ -1602,6 +1910,7 @@ async fn summarize_with(
         temperature: Some(0.2),
         json_output: true,
         latency_sensitive: false,
+        seed: None,
     };
     engine
         .inner

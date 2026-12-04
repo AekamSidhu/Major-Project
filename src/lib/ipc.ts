@@ -24,6 +24,7 @@ import type {
   ExportRequest,
   ExportResult,
   GenerateAnswerRequest,
+  IntegrityServiceView,
   LocalAiStatus,
   Meeting,
   MeetingAppInfo,
@@ -37,6 +38,7 @@ import type {
   PrivacyRule,
   PrivacyRuleType,
   ProviderTestResult,
+  Rect,
   Refinement,
   ScreenSourceInfo,
   ScreenSourceSpec,
@@ -94,6 +96,12 @@ export const api = {
   startLocalAi: () => invoke<LocalAiStatus>("start_local_ai"),
   stopLocalAi: () => invoke<LocalAiStatus>("stop_local_ai"),
 
+  // Answer integrity (interviewer mode) -----------------------------------------
+  /** Whether Local AI can run the answer-integrity check (works while the check is off). */
+  getIntegrityStatus: () => invoke<IntegrityServiceView>("get_integrity_status"),
+  /** PNG data URL of an absolute screen region, as the sidecar will capture it. */
+  previewIntegrityRegion: (region: Rect) => invoke<string>("preview_integrity_region", { region }),
+
   // Audio & screen -----------------------------------------------------------
   listAudioDevices: () => invoke<AudioDevices>("list_audio_devices"),
   /** Level meter for device setup: emits AUDIO_LEVEL events for up to 15 s. */
@@ -122,6 +130,8 @@ export const api = {
   generateAnswer: (request: GenerateAnswerRequest) =>
     invoke<string>("generate_answer", { request }),
   generateFollowups: () => invoke<string>("generate_followups"),
+  /** Workplace mode: a summary of the last `minutes` minutes. */
+  catchUp: (minutes: number) => invoke<string>("catch_up", { minutes }),
   askOpenMeet: (prompt: string) => invoke<string>("ask_openmeet", { prompt }),
   clarifyQuestion: () => invoke<string>("clarify_question"),
   refineAnswer: (requestId: string, refinement: Refinement) =>

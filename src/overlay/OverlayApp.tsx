@@ -5,6 +5,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { onMeetingEvent, onUiCommand } from "@/lib/ipc";
 import { parseAnswer } from "@/lib/answer";
+import { isElevated } from "@/lib/integrity";
+import { modeLabel, nextMode } from "@/lib/mode";
 import { applyAppearance, watchSystemTheme } from "@/lib/theme";
 import {
   generateAnswer,
@@ -17,7 +19,7 @@ import {
   setPinned,
   submitAsk,
 } from "./actions";
-import { FollowupsCard, ListeningActions, PrimaryCard, TopicsStrip } from "./cards";
+import { FollowupsCard, IntegrityCard, ListeningActions, PrimaryCard, TopicsStrip } from "./cards";
 import { useAutoSize, useDragSave, useHotkey, withHotkey } from "./hooks";
 import {
   CollapseIcon,
@@ -43,6 +45,7 @@ import {
   speakerLabel,
   suggestionTitle,
   tickerText,
+  visibleIntegrity,
   worstComponent,
 } from "./state";
 import { useOverlay } from "./store";
@@ -133,11 +136,11 @@ function Header() {
       </span>
       <button
         type="button"
-        onClick={() => void setMode(core.mode === "candidate" ? "interviewer" : "candidate")}
+        onClick={() => void setMode(nextMode(core.mode))}
         title={withHotkey("Switch mode", modeKey)}
         className="ml-1 rounded-[5px] border border-border px-1.5 py-px text-[0.72rem] font-medium text-muted hover:text-fg"
       >
-        {core.mode === "candidate" ? "Candidate" : "Interviewer"}
+        {modeLabel(core.mode)}
       </button>
       <span data-tauri-drag-region className="flex-1" />
       {screen && (
@@ -398,6 +401,12 @@ function Body() {
   const p = core.primary;
   const f = core.followups;
   const interviewer = core.mode === "interviewer";
+  const flag = visibleIntegrity(core);
+  const dispatch = useOverlay((s) => s.dispatch);
+  const integrityCard = flag && (
+    <IntegrityCard flag={flag} onDismiss={() => dispatch({ type: "LOCAL_DISMISS_INTEGRITY" })} />
+  );
+  const flagRaised = !!flag && isElevated(flag.level);
 
   return (
     <div
@@ -432,7 +441,9 @@ function Body() {
         </div>
       )}
 
+      {flagRaised && integrityCard}
       {interviewer && f && <FollowupsCard f={f} />}
+      {!flagRaised && integrityCard}
       {p && <PrimaryCard p={p} style={core.style} mode={core.mode} />}
 
       {!p && !(interviewer && f) && !core.pendingQuestion && !core.processingStopped && (

@@ -25,7 +25,7 @@ use openmeet_core::providers::{
     Transcriber, TranscriptionEvent, TranscriptionProvider, TranscriptionRequest,
     TranscriptionSession, TranscriptionSessionConfig,
 };
-use openmeet_core::types::{AudioSourceKind, ProviderInfo, TranscriptDraft};
+use openmeet_core::types::{AudioSourceKind, ProviderInfo, TranscriptDraft, WordTiming};
 use openmeet_intel::vad::{Segmenter, SegmenterEvent, VadConfig};
 use parking_lot::Mutex;
 use tokio::runtime::Handle;
@@ -238,6 +238,7 @@ impl VadSession {
             clip,
             language: self.config.language.clone(),
             prompt: self.prompt(),
+            word_timestamps: self.config.word_timestamps,
         };
         self.handle.spawn(async move {
             let utterance_id = request.clip.utterance_id.clone();
@@ -266,6 +267,16 @@ impl VadSession {
                             utterance_id: utterance_id.clone(),
                         })
                     } else {
+                        // Word times are relative to the uploaded clip.
+                        let words = out.words.map(|ws| {
+                            ws.into_iter()
+                                .map(|w| WordTiming {
+                                    word: w.word,
+                                    start_ms: clip.start_ms + w.start_ms,
+                                    end_ms: clip.start_ms + w.end_ms,
+                                })
+                                .collect()
+                        });
                         Some(TranscriptionEvent::Draft(TranscriptDraft {
                             utterance_id: utterance_id.clone(),
                             source,
@@ -275,6 +286,7 @@ impl VadSession {
                             is_final: true,
                             confidence: out.confidence,
                             speaker_role: None,
+                            words,
                         }))
                     }
                 }
@@ -311,6 +323,8 @@ impl VadSession {
             clip,
             language: self.config.language.clone(),
             prompt: self.prompt(),
+            // Interim text is never used for timing.
+            word_timestamps: false,
         };
         self.handle.spawn(async move {
             let utterance_id = request.clip.utterance_id.clone();
@@ -342,6 +356,7 @@ impl VadSession {
                     is_final: false,
                     confidence: out.confidence,
                     speaker_role: None,
+                    words: None,
                 }));
             }
         });
@@ -473,7 +488,9 @@ pub fn is_probable_hallucination(text: &str, clip: &AudioClip) -> bool {
     if norm.is_empty() {
         return true;
     }
-    const ALWAYS: [&str; 6] = [
+    // Long-standing stock lines: a short clip that starts with one of them is
+    // a hallucination.
+    const PREFIX_ALWAYS: [&str; 6] = [
         "subtitles by the amaraorg community",
         "thanks for watching",
         "thank you for watching",
@@ -481,10 +498,28 @@ pub fn is_probable_hallucination(text: &str, clip: &AudioClip) -> bool {
         "like and subscribe",
         "transcribed by",
     ];
-    if ALWAYS.iter().any(|p| norm.starts_with(p)) && clip.duration_ms() < 4000 {
+    if PREFIX_ALWAYS.iter().any(|p| norm.starts_with(p)) && clip.duration_ms() < 4000 {
         return true;
     }
-    const QUIET_ONLY: [&str; 8] = [
+    // Stock lines from the Room's phantom list: the whole utterance must be the
+    // stock line, so "Alright, so we sharded the database" is kept.
+    const WHOLE_ALWAYS: [&str; 8] = [
+        "well see you in the next one",
+        "see you in the next one",
+        "now cut to the rest",
+        "hooray alright",
+        "for reference",
+        "im not clear",
+        "hooray",
+        "alright",
+    ];
+    if WHOLE_ALWAYS.contains(&norm.as_str()) {
+        return true;
+    }
+    // Short filler words are what Whisper invents on silence, so they are
+    // dropped only when the audio really was quiet. Real short answers ("Yes.",
+    // "No.", "Why?", "I did.") are kept whatever the loudness.
+    const QUIET_ONLY: [&str; 11] = [
         "thank you",
         "thanks",
         "you",
@@ -493,6 +528,9 @@ pub fn is_probable_hallucination(text: &str, clip: &AudioClip) -> bool {
         "okay",
         "uh",
         "um",
+        "uh um",
+        "hello",
+        "oh",
     ];
     let quiet = rms(&clip.samples) < 0.008;
     quiet && QUIET_ONLY.contains(&norm.as_str())
@@ -549,6 +587,13 @@ mod tests {
                 text: format!("utterance {n}{final_marker}"),
                 confidence: Some(0.9),
                 language: None,
+                words: request.word_timestamps.then(|| {
+                    vec![WordTiming {
+                        word: " utterance".into(),
+                        start_ms: 10,
+                        end_ms: 200,
+                    }]
+                }),
             })
         }
 
@@ -593,6 +638,7 @@ mod tests {
             interim_results: false,
             vad_sensitivity: 0.6,
             silence_ms: 500,
+            word_timestamps: false,
         }
     }
 
@@ -645,6 +691,38 @@ mod tests {
         if let TranscriptionEvent::Draft(d) = &finals[0] {
             assert!(d.start_ms >= 1_000_000 && d.end_ms > d.start_ms);
             assert_eq!(d.source, AudioSourceKind::System);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn word_timestamps_are_requested_only_when_configured_and_placed_on_the_clock() {
+        for words in [false, true] {
+            let provider = VadTranscriptionProvider::new(Arc::new(ScriptedTranscriber {
+                calls: AtomicUsize::new(0),
+                delays_ms: vec![0],
+                fail_on: None,
+            }));
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let mut cfg = config();
+            cfg.word_timestamps = words;
+            let mut session = provider.start_session(cfg, tx).unwrap();
+            let mut t = 2_000_000;
+            feed(&mut session, &silence(500), &mut t);
+            feed(&mut session, &tone(1200, 0.3), &mut t);
+            feed(&mut session, &silence(900), &mut t);
+            let finals = collect_finals(&mut rx, 1).await;
+            let TranscriptionEvent::Draft(d) = &finals[0] else {
+                panic!("expected a final draft")
+            };
+            match &d.words {
+                None => assert!(!words),
+                Some(ws) => {
+                    assert!(words);
+                    // The scripted recognizer reports 10–200 ms into the clip.
+                    assert_eq!(ws[0].start_ms, d.start_ms + 10);
+                    assert_eq!(ws[0].end_ms, d.start_ms + 200);
+                }
+            }
         }
     }
 
@@ -720,5 +798,27 @@ mod tests {
         assert!(!is_probable_hallucination("Thank you.", &loud));
         assert!(is_probable_hallucination("Thanks for watching!", &loud));
         assert!(!is_probable_hallucination("How did you scale it?", &quiet));
+        // Stock lines from the Room's phantom list match the whole utterance.
+        assert!(is_probable_hallucination("For reference.", &loud));
+        assert!(is_probable_hallucination("I'm not clear.", &loud));
+        assert!(is_probable_hallucination("Hooray! Alright!", &loud));
+        assert!(is_probable_hallucination("Now cut to the rest.", &loud));
+        assert!(!is_probable_hallucination(
+            "Alright, so we sharded it.",
+            &loud
+        ));
+        assert!(!is_probable_hallucination(
+            "Alright, so we sharded the database.",
+            &loud
+        ));
+        // Real short answers survive loud audio.
+        for answer in ["Yes.", "No.", "Why?", "How so?", "I did.", "Great answer."] {
+            assert!(!is_probable_hallucination(answer, &loud), "{answer}");
+        }
+        // Filler words are dropped only on quiet audio.
+        for filler in ["Oh.", "Hello.", "Uh um.", "Okay.", "Bye."] {
+            assert!(is_probable_hallucination(filler, &quiet), "{filler}");
+            assert!(!is_probable_hallucination(filler, &loud), "{filler}");
+        }
     }
 }

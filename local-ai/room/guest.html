@@ -13,6 +13,10 @@
   .preview { position: relative; aspect-ratio: 16/9; border-radius: 14px; overflow: hidden; background: var(--stage); }
   .preview video { width: 100%; height: 100%; object-fit: cover; }
   .preview .placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #b9c2bf; font-size: 14px; }
+  .lighting-warn { position: absolute; bottom: 0; left: 0; right: 0; padding: 10px 14px; background: rgb(180 60 30 / 0.88); color: #fff;
+    font-size: 13px; font-weight: 550; text-align: center; backdrop-filter: blur(6px); transition: opacity .3s; }
+  .lighting-ok { position: absolute; bottom: 0; left: 0; right: 0; padding: 10px 14px; background: rgb(40 140 100 / 0.88); color: #fff;
+    font-size: 13px; font-weight: 550; text-align: center; backdrop-filter: blur(6px); transition: opacity .3s; }
   .panel h1 { font-size: 40px; line-height: 1.05; margin: 4px 0 10px; }
   .terms { margin: 18px 0; padding: 14px 16px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); font-size: 13.5px; color: var(--fg-soft); line-height: 1.6; }
   .terms ul { margin: 8px 0 0; padding-left: 18px; } .terms li { margin: 3px 0; }
@@ -41,6 +45,8 @@
   <div class="preview enter">
     <video id="preview" autoplay playsinline muted></video>
     <div class="placeholder" id="previewNote">Your camera preview appears here</div>
+    <div class="lighting-warn" id="lightingWarn" hidden>Your face is not clearly visible. Move to a well-lit area so your eyes can be seen.</div>
+    <div class="lighting-ok" id="lightingOk" hidden>Face detected — you're good to go.</div>
   </div>
   <div class="panel enter-2">
     <h1>Ready to join?</h1>
@@ -48,15 +54,17 @@
     <div class="terms">
       While you talk, that computer:
       <ul>
-        <li>transcribes the conversation,</li>
+        <li>transcribes the conversation, with the timing of each word,</li>
         <li>checks whether your eye movements look like reading,</li>
-        <li>checks whether your answers read like AI-written text.</li>
+        <li>checks whether your answers read like AI-written text, and compares them with answers an AI model gives to the same questions,</li>
+        <li>compares the pace and pauses of each answer with your first answers.</li>
       </ul>
       <div style="margin-top:8px">Nothing goes to an online service and nothing is recorded; the interviewer keeps a written summary.
         These signals can be wrong. They prompt questions, they don't decide anything.</div>
     </div>
     <input type="text" id="name" placeholder="Your name (optional)" maxlength="60">
     <label class="consent"><input type="checkbox" id="agree"> <span>I understand and agree to join on these terms.</span></label>
+    <!--study-consent-->
     <button class="btn primary lg" id="btnJoin" disabled style="width:100%">Join the interview</button>
     <p class="note" id="msg" style="margin-top:10px"></p>
   </div>
@@ -76,7 +84,7 @@
   </div>
 </main>
 <script type="module">
-import { getMedia, connect, makePeer, handleSignal, toggleTrack, showSelf } from "/room.js";
+import { getMedia, connect, makePeer, handleSignal, toggleTrack, showSelf, useIce, live } from "/room.js";
 const $ = (id) => document.getElementById(id);
 const ICON = {
   mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg>',
@@ -90,8 +98,57 @@ const key = new URLSearchParams(location.search).get("k") || "";
 let local = null, pc = null, signal = null;
 
 // A preview before joining, so the candidate can check camera and framing.
-getMedia().then((s) => { local = s; showSelf($("preview"), s); $("previewNote").hidden = true; })
+getMedia().then((s) => { local = s; showSelf($("preview"), s); $("previewNote").hidden = true; startFaceCheck(); })
   .catch((e) => { $("previewNote").textContent = "Camera or microphone blocked: allow them in the browser, then reload."; });
+
+// Face and lighting check: warn the candidate if their face is not clearly visible.
+let faceCheckInterval = null;
+async function startFaceCheck() {
+  const video = $("preview");
+  const canvas = document.createElement("canvas");
+  const hasFaceDetector = typeof window.FaceDetector !== "undefined";
+  let detector = null;
+  if (hasFaceDetector) {
+    try { detector = new FaceDetector({ fastMode: true, maxDetectedFaces: 1 }); } catch (e) { detector = null; }
+  }
+
+  let consecutiveNoFace = 0, consecutiveFace = 0, shown = false;
+  faceCheckInterval = setInterval(async () => {
+    if (!video.videoWidth) return;
+    const w = Math.min(video.videoWidth, 320), h = Math.round(w * video.videoHeight / video.videoWidth);
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(video, 0, 0, w, h);
+
+    let faceFound = false;
+    if (detector) {
+      try {
+        const faces = await detector.detect(canvas);
+        faceFound = faces.length > 0 && faces[0].boundingBox.width >= w * 0.08;
+      } catch (e) { faceFound = true; }
+    } else {
+      // Fallback: check image brightness as a proxy for good lighting
+      const data = ctx.getImageData(0, 0, w, h).data;
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 16) sum += (data[i] + data[i + 1] + data[i + 2]) / 3;
+      const brightness = sum / (data.length / 16);
+      faceFound = brightness > 50 && brightness < 230;
+    }
+
+    if (faceFound) {
+      consecutiveFace++; consecutiveNoFace = 0;
+      if (consecutiveFace >= 3) {
+        $("lightingWarn").hidden = true; $("lightingOk").hidden = false; shown = true;
+        setTimeout(() => { if ($("lightingOk")) $("lightingOk").hidden = true; }, 3000);
+      }
+    } else {
+      consecutiveNoFace++; consecutiveFace = 0;
+      if (consecutiveNoFace >= 5) {
+        $("lightingWarn").hidden = false; $("lightingOk").hidden = true; shown = true;
+      }
+    }
+  }, 500);
+}
 $("agree").onchange = () => ($("btnJoin").disabled = !$("agree").checked);
 $("btnJoin").onclick = async () => {
   $("btnJoin").disabled = true;
@@ -99,34 +156,45 @@ $("btnJoin").onclick = async () => {
     try { local = await getMedia(); }
     catch (e) { $("msg").textContent = "Camera or microphone blocked: " + e.message + ". Allow them and try again."; $("btnJoin").disabled = false; return; }
   }
+  if (faceCheckInterval) { clearInterval(faceCheckInterval); faceCheckInterval = null; }
   const enter = () => { showSelf($("self"), local); $("lobby").hidden = true; $("call").hidden = false; $("statusPill").textContent = "In the interview"; };
   if (document.startViewTransition) document.startViewTransition(enter); else enter();
   $("btnMic").innerHTML = ICON.mic; $("btnCam").innerHTML = ICON.cam; $("btnLeave").innerHTML = ICON.leave;
-  signal = connect(room, "guest", key, $("name").value.trim(), onSignal);
-  signal.ws.onclose = (e) => { if (e.code === 4403) setStatus("This invite link is not valid. Ask the interviewer for a new one.", "danger"); };
+  // Study mode only: the separate, optional study consent goes to the server, which enforces it.
+  signal = connect(room, "guest", key, $("name").value.trim(), onSignal, $("study") && $("study").checked ? { study_consent: "1" } : {},
+    (s, code) => {
+      if (s === "closed" && code === 4403) setStatus("This invite link is not valid. Ask the interviewer for a new one.", "danger");
+      else if (s === "closed" && code === 4000) setStatus("This interview was opened in another tab.", "danger");
+      else if (s === "reconnecting" && !live(pc)) setStatus("Connection lost, reconnecting…");
+      else if (s === "open" && live(pc)) setStatus("Connected to the interviewer", "ok");
+    });
 };
 function setStatus(text, tone) {
   $("status").innerHTML = `<span class="dot${tone === "ok" ? "" : " live"}" style="color:var(--${tone || "warn"})"></span>`;
   $("status").append(text);
 }
 async function onSignal(m) {
-  if (m.type === "offer") {
+  if (m.type === "hello") useIce(m.ice);
+  // A restart offer renegotiates the current call (the video comes back in place); any other offer is a new call.
+  if (m.type === "offer" && !(m.restart && pc && pc.signalingState !== "closed")) {
     if (pc) pc.close();
-    pc = makePeer(local, signal, (stream) => ($("remote").srcObject = stream), (s) => {
+    pc = makePeer(local, signal, (stream) => { if ($("remote").srcObject !== stream) $("remote").srcObject = stream; }, (s) => {
       if (s === "connected") setStatus("Connected to the interviewer", "ok");
       else if (s === "connecting") setStatus("Connecting…");
-      else if (s === "disconnected") setStatus("Connection lost, retrying…");
-      else if (s === "failed") setStatus("Could not connect", "danger");
+      else if (s === "disconnected" || s === "failed") setStatus("Connection lost, reconnecting…");  // the interviewer's side restarts it
     });
   }
-  if (m.type === "peer-left") { setStatus("The interviewer left. Waiting…"); if (pc) { pc.close(); pc = null; } $("remote").srcObject = null; }
-  if (m.type === "hello" && m.peer_present) setStatus("Connecting…");
+  if (m.type === "peer-away" && !live(pc)) setStatus("The interviewer's connection dropped. Waiting…");
+  if (m.type === "peer-left" && !(m.reason === "timeout" && live(pc))) {
+    setStatus("The interviewer left. Waiting…"); if (pc) { pc.close(); pc = null; } $("remote").srcObject = null;
+  }
+  if (m.type === "hello" && m.peer_present) setStatus(live(pc) ? "Connected to the interviewer" : "Connecting…", live(pc) ? "ok" : undefined);
   if (pc) await handleSignal(pc, signal, m);
 }
 $("btnMic").onclick = () => { const on = toggleTrack(local, "audio"); $("btnMic").innerHTML = on ? ICON.mic : ICON.micOff; $("btnMic").classList.toggle("off", !on); };
 $("btnCam").onclick = () => { const on = toggleTrack(local, "video"); $("btnCam").innerHTML = on ? ICON.cam : ICON.camOff; $("btnCam").classList.toggle("off", !on); };
 $("btnLeave").onclick = () => {
-  if (pc) pc.close(); signal.ws.close(); local.getTracks().forEach((t) => t.stop());
+  signal.close(); if (pc) pc.close(); local.getTracks().forEach((t) => t.stop());  // "bye": the interviewer sees the leave at once
   $("ended").classList.remove("out"); $("statusPill").textContent = "Left";
   document.querySelectorAll(".dock .round").forEach((b) => (b.disabled = true));
 };

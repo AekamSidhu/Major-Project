@@ -5,6 +5,8 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type { FollowUpQuestion, MeetingRecord, MeetingSummary, Mode, Suggestion } from "@/bindings";
 import { categoryLabel, formatDateTime, formatOffset } from "@/lib/format";
 import { api, errorMessage } from "@/lib/ipc";
+import { IntegrityFlagView } from "@/lib/IntegrityFlagView";
+import { FLAG_NOTE, isElevated, sortFlags } from "@/lib/integrity";
 import { useMain } from "@/main/store";
 import { Badge, Button, EmptyState, TextInput, cx } from "@/main/ui";
 import { InlineError } from "@/main/sections/home/controls";
@@ -74,6 +76,11 @@ export function SummaryTab({
   return (
     <div>
       {error && <InlineError className="mb-3">Could not generate the summary: {error}</InlineError>}
+      {summary?.workplace?.followUpMessage && (
+        <div className="mb-4">
+          <FollowUpMessage text={summary.workplace.followUpMessage} />
+        </div>
+      )}
       {summary ? (
         <Panel>
           <div className="mb-3 flex justify-end">{button}</div>
@@ -268,6 +275,33 @@ export function QaTab({ record }: { record: MeetingRecord }) {
 // Follow-ups
 // ---------------------------------------------------------------------------
 
+/** The workplace follow-up message draft, with a copy button. */
+function FollowUpMessage({ text }: { text: string }) {
+  const notify = useMain((s) => s.notify);
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch (e) {
+      notify("error", `Could not copy: ${errorMessage(e)}`);
+    }
+  };
+  return (
+    <Panel>
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <SubHeading>Follow-up message</SubHeading>
+        <Button size="sm" variant="ghost" onClick={() => void copy()}>
+          <Icon name={copied ? "check" : "copy"} className="size-3.5" />
+          <span aria-live="polite">{copied ? "Copied" : "Copy message"}</span>
+        </Button>
+      </div>
+      <p className="text-[0.84rem] leading-relaxed whitespace-pre-line text-fg-soft">{text}</p>
+    </Panel>
+  );
+}
+
 function FollowupItem({ f }: { f: FollowUpQuestion }) {
   const notify = useMain((s) => s.notify);
   const [copied, setCopied] = useState(false);
@@ -322,7 +356,9 @@ export function FollowupsTab({ record }: { record: MeetingRecord }) {
       <EmptyState title="No follow-ups">
         {record.meeting.mode === "interviewer"
           ? "No follow-up questions were suggested in this meeting."
-          : "Follow-up questions are suggested in interviewer mode."}
+          : record.meeting.mode === "workplace"
+            ? "Workplace meetings write a follow-up message in the summary instead."
+            : "Follow-up questions are suggested in interviewer mode."}
       </EmptyState>
     );
   }
@@ -343,6 +379,37 @@ export function FollowupsTab({ record }: { record: MeetingRecord }) {
               <FollowupItem key={f.id} f={f} />
             ))}
           </ul>
+        </Panel>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Answer integrity
+// ---------------------------------------------------------------------------
+
+export function IntegrityTab({ record }: { record: MeetingRecord }) {
+  const flags = useMemo(() => sortFlags(record.integrityFlags).reverse(), [record.integrityFlags]);
+  if (flags.length === 0) {
+    return (
+      <EmptyState title="No answer checks">
+        Answers are checked only in interviewer meetings with Answer integrity turned on.
+      </EmptyState>
+    );
+  }
+  const raised = flags.filter((f) => isElevated(f.level)).length;
+  return (
+    <div className="space-y-4">
+      <p className="text-[0.82rem] text-muted">
+        {raised === 0
+          ? "No answer raised a signal."
+          : `${raised} of ${flags.length} answers raised a signal.`}{" "}
+        {FLAG_NOTE} Thresholds are not calibrated on real interviews yet.
+      </p>
+      {flags.map((f) => (
+        <Panel key={f.id}>
+          <IntegrityFlagView flag={f} />
         </Panel>
       ))}
     </div>

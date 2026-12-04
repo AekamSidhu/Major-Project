@@ -60,9 +60,7 @@ export function homeView(
   return "start";
 }
 
-export function modeLabel(mode: Mode): string {
-  return mode === "candidate" ? "Candidate" : "Interviewer";
-}
+export { modeLabel } from "@/lib/mode";
 
 /** Badge text + tone for the live meeting state. */
 export function meetingStateBadge(
@@ -109,7 +107,15 @@ export function speakerLabel(role: SpeakerRole, mode: Mode): string {
     case "user":
       return "You";
     case "remote":
-      return mode === "candidate" ? "Interviewer" : "Candidate";
+      switch (mode) {
+        case "candidate":
+          return "Interviewer";
+        case "interviewer":
+          return "Candidate";
+        case "workplace":
+          return "Others";
+      }
+      return "Others";
     case "unknown":
       return "Speaker";
   }
@@ -218,6 +224,7 @@ const COMPONENT_LABELS: Record<Component, string> = {
   overlay: "Overlay",
   capture_privacy: "Capture privacy",
   hotkeys: "Global shortcuts",
+  integrity: "Answer integrity",
 };
 
 export function componentLabel(c: Component): string {
@@ -243,6 +250,8 @@ export function componentSection(c: Component): SectionId {
       return "settings/shortcuts";
     case "overlay":
       return "settings/appearance";
+    case "integrity":
+      return "settings/integrity";
     case "meeting":
     case "question_detector":
     case "database":

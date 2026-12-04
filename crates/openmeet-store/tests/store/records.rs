@@ -2,6 +2,7 @@
 //! and ordering, and errors for unknown meetings.
 
 use openmeet_core::StoreError;
+use openmeet_core::integrity::IntegrityLevel;
 use openmeet_core::store::MeetingStore;
 use openmeet_core::types::*;
 use openmeet_store::Database;
@@ -309,6 +310,33 @@ fn summary_is_replaced_on_save() {
 }
 
 #[test]
+fn integrity_flags_upsert_by_id_and_keep_the_newest_revision() {
+    let db = db_with_meeting("m1");
+    let mut f = integrity_flag("m1", "f1", 60_000, 1);
+    db.save_integrity_flag(&f).unwrap();
+    f.revision = 3;
+    f.level = IntegrityLevel::High;
+    f.answer_end_ms = 120_000;
+    db.save_integrity_flag(&f).unwrap();
+    // A slower, older re-check finishing last does not win.
+    let stale = integrity_flag("m1", "f1", 60_000, 2);
+    db.save_integrity_flag(&stale).unwrap();
+    db.save_integrity_flag(&integrity_flag("m1", "f0", 10_000, 1))
+        .unwrap();
+    let rec = db.load_meeting("m1").unwrap();
+    assert_eq!(rec.integrity_flags.len(), 2);
+    assert_eq!(rec.integrity_flags[0].id, "f0", "answer order");
+    assert_eq!(
+        rec.integrity_flags[1], f,
+        "round trip of the newest revision"
+    );
+    assert!(matches!(
+        db.save_integrity_flag(&integrity_flag("nope", "f9", 0, 1)),
+        Err(StoreError::NotFound(_))
+    ));
+}
+
+#[test]
 fn writes_for_an_unknown_meeting_are_not_found() {
     let db = db_with_meeting("m1");
     let not_found = Err(StoreError::NotFound("ghost".into()));
@@ -468,4 +496,29 @@ fn text_is_stored_verbatim() {
     }
     assert_eq!(segments.last().unwrap().text, long);
     assert_eq!(db.list_meetings(10, 0).unwrap().len(), 1);
+}
+
+#[test]
+fn workplace_meeting_minutes_and_due_dates_round_trip() {
+    let db = Database::open_in_memory().unwrap();
+    let mut m = meeting("m1", NOW);
+    m.mode = Mode::Workplace;
+    db.save_meeting(&m).unwrap();
+    let mut item = action_item("m1", "ai1", NOW);
+    item.due = Some("by Friday".into());
+    db.save_action_items(std::slice::from_ref(&item)).unwrap();
+    let mut s = summary("m1", NOW);
+    s.workplace = Some(WorkplaceMinutes {
+        action_items: vec![MinutesActionItem {
+            task: "Ship the release notes".into(),
+            owner: Some("Priya".into()),
+            due: Some("by Friday".into()),
+        }],
+        follow_up_message: "Hi all, thanks for the stand-up.".into(),
+    });
+    db.save_summary(&s).unwrap();
+    let loaded = db.load_meeting("m1").unwrap();
+    assert_eq!(loaded.meeting.mode, Mode::Workplace);
+    assert_eq!(loaded.action_items, vec![item]);
+    assert_eq!(loaded.summary, Some(s));
 }

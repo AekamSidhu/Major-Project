@@ -1,0 +1,489 @@
+{
+ "what": "interview room end to end: per-answer integrity checks and follow-ups (8 answers, real time)",
+ "environment": {
+  "date": "2026-11-24T18:01:50+05:30",
+  "cpu": "13th Gen Intel(R) Core(TM) i9-13900H",
+  "logical_cpus": 20,
+  "ram_gb": 15.7,
+  "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU, 8188 MiB, 621.24",
+  "os": "Windows-10-10.0.26300-SP0",
+  "python": "3.11.9",
+  "packages": {
+   "faster-whisper": "1.2.1",
+   "ctranslate2": "4.9.0",
+   "fastembed": "0.9.1",
+   "onnxruntime": "1.32.0",
+   "mediapipe": "1.2.3",
+   "langchain-ollama": "1.1.0",
+   "fastapi": "0.163.1",
+   "uvicorn": "0.54.0"
+  },
+  "repo_commit": "919a79c",
+  "ollama": "0.34.0"
+ },
+ "config": {
+  "whisper_model": "base.en",
+  "device": "cpu",
+  "followups": "local (llama3.2)",
+  "turns": [
+   {
+    "id": "q02",
+    "answer": "own",
+    "answer_delay_s": 2.5,
+    "close_delay_s": 1.5
+   },
+   {
+    "id": "q03",
+    "answer": "own",
+    "answer_delay_s": 2.5,
+    "close_delay_s": 1.5
+   },
+   {
+    "id": "q04",
+    "answer": "own",
+    "answer_delay_s": 2.5,
+    "close_delay_s": 1.5
+   },
+   {
+    "id": "q05",
+    "answer": "own",
+    "answer_delay_s": 2.5,
+    "close_delay_s": 1.5
+   },
+   {
+    "id": "q01",
+    "answer": "llm",
+    "answer_delay_s": 2.5,
+    "close_delay_s": 1.5
+   },
+   {
+    "id": "q07",
+    "answer": "own",
+    "answer_delay_s": 2.5,
+    "close_delay_s": 1.5
+   },
+   {
+    "id": "q06",
+    "answer": "llm",
+    "answer_delay_s": 2.5,
+    "close_delay_s": 1.5
+   },
+   {
+    "id": "q08",
+    "answer": "own",
+    "answer_delay_s": 0.8,
+    "close_delay_s": 0.6
+   }
+  ],
+  "frames_fps": 10,
+  "session_s": 317.4,
+  "question_at": "close",
+  "references": "settled"
+ },
+ "warm_up_ms": 12084.4,
+ "gaze_feed": {
+  "frames": 3277,
+  "face_found": 3277,
+  "errors": 0,
+  "latency_ms": {
+   "n": 3277,
+   "median": 55.3,
+   "p90": 89.0,
+   "p95": 105.8,
+   "mean": 61.0,
+   "min": 19.3,
+   "max": 404.0
+  }
+ },
+ "segment_transcription_ms": {
+  "n": 25,
+  "median": 6586.7,
+  "p90": 28521.6,
+  "p95": 33544.7,
+  "mean": 11209.5,
+  "min": 3452.8,
+  "max": 43991.9
+ },
+ "turns_1_to_7": {
+  "close_to_card_ms": {
+   "n": 7,
+   "median": 4974.5,
+   "p90": 13993.1,
+   "p95": 18400.2,
+   "mean": 7544.9,
+   "min": 3410.5,
+   "max": 22807.3
+  },
+  "wait_for_transcripts_ms": {
+   "n": 7,
+   "median": 4947.1,
+   "p90": 13463.2,
+   "p95": 18098.6,
+   "mean": 7388.5,
+   "min": 3393.6,
+   "max": 22734.1
+  },
+  "answers_request_ms": {
+   "n": 7,
+   "median": 53.5,
+   "p90": 377.7,
+   "p95": 606.1,
+   "mean": 156.4,
+   "min": 16.9,
+   "max": 834.5
+  },
+  "card_to_similarity_ms": {
+   "n": 7,
+   "median": 1599.0,
+   "p90": 2466.1,
+   "p95": 2791.2,
+   "mean": 1724.5,
+   "min": 1170.9,
+   "max": 3116.3
+  },
+  "card_to_followups_ms": {
+   "n": 7,
+   "median": 3818.8,
+   "p90": 4647.8,
+   "p95": 4972.1,
+   "mean": 3818.1,
+   "min": 2942.6,
+   "max": 5296.5
+  },
+  "question_ready_after_s": {
+   "n": 7,
+   "median": 7.03,
+   "p90": 10.96,
+   "p95": 11.3,
+   "mean": 7.48,
+   "min": 3.77,
+   "max": 11.64
+  }
+ },
+ "transcript_segments_in_report": 25,
+ "answers": [
+  {
+   "turn": 1,
+   "id": "q02",
+   "kind": "own",
+   "answer_delay_s": 2.5,
+   "close_delay_s": 1.5,
+   "question_transcribed": true,
+   "question_ready_after_s": 3.775,
+   "pieces_in_answer": 2,
+   "pieces_sent_after_close": 0,
+   "wait_for_transcripts_ms": 7282.575799999904,
+   "references_started_before_close": true,
+   "references_lead_ms": 21561,
+   "references_same_question": true,
+   "answers_request_ms": 834.4649000009667,
+   "close_to_card_ms": 8117.040700000871,
+   "answer_words": 68,
+   "card_to_similarity_ms": 3116.292099999555,
+   "card_to_followups_ms": 5296.454299999823,
+   "followup_source": "ai",
+   "followups_kept": 3,
+   "followups_dropped": [],
+   "levels": {
+    "flag": "possible",
+    "elevated": [
+     "reading"
+    ],
+    "ai_text": "low",
+    "ai_probability": 0.0038316828212206625,
+    "echo_similarity": "low",
+    "similarity": 0.6130344962326548,
+    "similarity_detail": null,
+    "delivery": "baseline",
+    "delivery_index": null,
+    "reading": "possible",
+    "reading_probability": 0.5528116822242737
+   }
+  },
+  {
+   "turn": 2,
+   "id": "q03",
+   "kind": "own",
+   "answer_delay_s": 2.5,
+   "close_delay_s": 1.5,
+   "question_transcribed": true,
+   "question_ready_after_s": 11.638,
+   "pieces_in_answer": 2,
+   "pieces_sent_after_close": 0,
+   "wait_for_transcripts_ms": 5425.05920000076,
+   "references_started_before_close": true,
+   "references_lead_ms": 14649,
+   "references_same_question": true,
+   "answers_request_ms": 56.16310000004887,
+   "close_to_card_ms": 5481.222300000809,
+   "answer_words": 75,
+   "card_to_similarity_ms": 1599.0126999986387,
+   "card_to_followups_ms": 3032.9282999991847,
+   "followup_source": "ai",
+   "followups_kept": 1,
+   "followups_dropped": [
+    "repeats an earlier question",
+    "repeats an earlier question"
+   ],
+   "levels": {
+    "flag": "possible",
+    "elevated": [
+     "reading"
+    ],
+    "ai_text": "low",
+    "ai_probability": 0.019163996221093226,
+    "echo_similarity": "low",
+    "similarity": 0.754560066403238,
+    "similarity_detail": null,
+    "delivery": "baseline",
+    "delivery_index": null,
+    "reading": "high",
+    "reading_probability": 0.6138529777526855
+   }
+  },
+  {
+   "turn": 3,
+   "id": "q04",
+   "kind": "own",
+   "answer_delay_s": 2.5,
+   "close_delay_s": 1.5,
+   "question_transcribed": true,
+   "question_ready_after_s": 7.436,
+   "pieces_in_answer": 1,
+   "pieces_sent_after_close": 0,
+   "wait_for_transcripts_ms": 3393.5975000003964,
+   "references_started_before_close": true,
+   "references_lead_ms": 15995,
+   "references_same_question": true,
+   "answers_request_ms": 16.85659999930067,
+   "close_to_card_ms": 3410.454099999697,
+   "answer_words": 45,
+   "card_to_similarity_ms": 1170.918800000436,
+   "card_to_followups_ms": 2942.5616999997146,
+   "followup_source": "ai",
+   "followups_kept": 3,
+   "followups_dropped": [],
+   "levels": {
+    "flag": "possible",
+    "elevated": [
+     "reading"
+    ],
+    "ai_text": "low",
+    "ai_probability": 0.04783025292034343,
+    "echo_similarity": "low",
+    "similarity": 0.68593547363573,
+    "similarity_detail": null,
+    "delivery": "baseline",
+    "delivery_index": null,
+    "reading": "possible",
+    "reading_probability": 0.26373490691185
+   }
+  },
+  {
+   "turn": 4,
+   "id": "q05",
+   "kind": "own",
+   "answer_delay_s": 2.5,
+   "close_delay_s": 1.5,
+   "question_transcribed": true,
+   "question_ready_after_s": 5.669,
+   "pieces_in_answer": 2,
+   "pieces_sent_after_close": 0,
+   "wait_for_transcripts_ms": 4947.145699999965,
+   "references_started_before_close": true,
+   "references_lead_ms": 21058,
+   "references_same_question": true,
+   "answers_request_ms": 27.401600000303006,
+   "close_to_card_ms": 4974.547300000268,
+   "answer_words": 59,
+   "card_to_similarity_ms": 1257.0352000002458,
+   "card_to_followups_ms": 3518.609799999467,
+   "followup_source": "rules",
+   "followups_kept": 3,
+   "followups_dropped": [
+    "repeats an earlier question",
+    "repeats an earlier question",
+    "repeats an earlier question"
+   ],
+   "levels": {
+    "flag": "possible",
+    "elevated": [
+     "reading"
+    ],
+    "ai_text": "low",
+    "ai_probability": 0.001568761023979839,
+    "echo_similarity": "low",
+    "similarity": 0.6212179103557589,
+    "similarity_detail": null,
+    "delivery": "low",
+    "delivery_index": -0.6241872674011096,
+    "reading": "possible",
+    "reading_probability": 0.3172284960746765
+   }
+  },
+  {
+   "turn": 5,
+   "id": "q01",
+   "kind": "llm",
+   "answer_delay_s": 2.5,
+   "close_delay_s": 1.5,
+   "question_transcribed": true,
+   "question_ready_after_s": 10.511,
+   "pieces_in_answer": 3,
+   "pieces_sent_after_close": 0,
+   "wait_for_transcripts_ms": 3932.4440000000322,
+   "references_started_before_close": true,
+   "references_lead_ms": 53277,
+   "references_same_question": true,
+   "answers_request_ms": 53.53859999922861,
+   "close_to_card_ms": 3985.982599999261,
+   "answer_words": 158,
+   "card_to_similarity_ms": 1287.8108999993856,
+   "card_to_followups_ms": 3901.9026000005397,
+   "followup_source": "ai",
+   "followups_kept": 3,
+   "followups_dropped": [],
+   "levels": {
+    "flag": "high",
+    "elevated": [
+     "ai_text",
+     "reading"
+    ],
+    "ai_text": "high",
+    "ai_probability": 0.9629241180796321,
+    "echo_similarity": "low",
+    "similarity": 0.8594687146478336,
+    "similarity_detail": null,
+    "delivery": "low",
+    "delivery_index": -0.35474962600040166,
+    "reading": "possible",
+    "reading_probability": 0.2329968810081482
+   }
+  },
+  {
+   "turn": 6,
+   "id": "q07",
+   "kind": "own",
+   "answer_delay_s": 2.5,
+   "close_delay_s": 1.5,
+   "question_transcribed": true,
+   "question_ready_after_s": 6.296,
+   "pieces_in_answer": 1,
+   "pieces_sent_after_close": 0,
+   "wait_for_transcripts_ms": 4004.427800000485,
+   "references_started_before_close": true,
+   "references_lead_ms": 16360,
+   "references_same_question": true,
+   "answers_request_ms": 33.31169999910344,
+   "close_to_card_ms": 4037.7394999995886,
+   "answer_words": 53,
+   "card_to_similarity_ms": 1607.7645999994274,
+   "card_to_followups_ms": 3818.7754999999015,
+   "followup_source": "rules",
+   "followups_kept": 1,
+   "followups_dropped": [
+    "repeats an earlier question",
+    "repeats an earlier question",
+    "repeats an earlier question"
+   ],
+   "levels": {
+    "flag": "possible",
+    "elevated": [
+     "reading"
+    ],
+    "ai_text": "low",
+    "ai_probability": 0.11502909594285497,
+    "echo_similarity": "low",
+    "similarity": 0.738485700967551,
+    "similarity_detail": null,
+    "delivery": "low",
+    "delivery_index": 0.10456840625810707,
+    "reading": "possible",
+    "reading_probability": 0.3266583979129791
+   }
+  },
+  {
+   "turn": 7,
+   "id": "q06",
+   "kind": "llm",
+   "answer_delay_s": 2.5,
+   "close_delay_s": 1.5,
+   "question_transcribed": true,
+   "question_ready_after_s": 7.029,
+   "pieces_in_answer": 4,
+   "pieces_sent_after_close": 0,
+   "wait_for_transcripts_ms": 22734.05459999958,
+   "references_started_before_close": true,
+   "references_lead_ms": 62883,
+   "references_same_question": true,
+   "answers_request_ms": 73.20099999924423,
+   "close_to_card_ms": 22807.255599998825,
+   "answer_words": 174,
+   "card_to_similarity_ms": 2032.7142000005551,
+   "card_to_followups_ms": 4215.330400000312,
+   "followup_source": "rules",
+   "followups_kept": 1,
+   "followups_dropped": [
+    "repeats an earlier question",
+    "repeats an earlier question",
+    "not about the answer"
+   ],
+   "levels": {
+    "flag": "high",
+    "elevated": [
+     "ai_text",
+     "echo_similarity"
+    ],
+    "ai_text": "high",
+    "ai_probability": 0.8230116647562902,
+    "echo_similarity": "high",
+    "similarity": 0.9547716574135595,
+    "similarity_detail": null,
+    "delivery": "low",
+    "delivery_index": -0.3742332992603262,
+    "reading": "low",
+    "reading_probability": 0.016656281426548958
+   }
+  },
+  {
+   "turn": 8,
+   "id": "q08",
+   "kind": "own",
+   "answer_delay_s": 0.8,
+   "close_delay_s": 0.6,
+   "question_transcribed": true,
+   "question_ready_after_s": 44.445,
+   "pieces_in_answer": 2,
+   "pieces_sent_after_close": 0,
+   "wait_for_transcripts_ms": 33608.02839999997,
+   "references_started_before_close": false,
+   "references_lead_ms": null,
+   "references_same_question": false,
+   "answers_request_ms": 18.213299999843002,
+   "close_to_card_ms": 33626.24169999981,
+   "answer_words": 60,
+   "card_to_followups_ms": 5386.565200000405,
+   "followup_source": "ai",
+   "followups_kept": 2,
+   "followups_dropped": [
+    "repeats an earlier question"
+   ],
+   "card_to_similarity_ms": 8913.367999999537,
+   "levels": {
+    "flag": "possible",
+    "elevated": [
+     "reading"
+    ],
+    "ai_text": "low",
+    "ai_probability": 0.1466367101385434,
+    "echo_similarity": "low",
+    "similarity": 0.7475684137198166,
+    "similarity_detail": null,
+    "delivery": "low",
+    "delivery_index": -1.3050658689249843,
+    "reading": "possible",
+    "reading_probability": 0.500150740146637
+   }
+  }
+ ]
+}

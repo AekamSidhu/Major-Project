@@ -17,6 +17,7 @@ import type {
   DetectedQuestion,
   EngineSnapshot,
   FollowUpQuestion,
+  IntegrityFlag,
   MeetingEvent,
   MeetingState,
   Mode,
@@ -32,6 +33,7 @@ import type {
   VoiceCommand,
 } from "@/bindings";
 import { categoryLabel } from "@/lib/format";
+import { isElevated } from "@/lib/integrity";
 
 export const MAX_RETIRED = 64;
 export const MAX_NOTICES = 3;
@@ -56,6 +58,8 @@ export interface PrimaryRequest {
   pinned: boolean;
   /** Some content has been rendered (used for render-latency reporting). */
   firstContent: boolean;
+  /** Built from the transcript without an AI model (a catch-up recap). */
+  extracted: boolean;
 }
 
 /** The request rendered in the follow-ups slot (interviewer mode). */
@@ -114,6 +118,10 @@ export interface OverlayState {
   levels: Partial<Record<AudioSourceKind, number>>;
   notices: Notice[];
   noticeSeq: number;
+  /** Interviewer mode: the latest answer-integrity check of this meeting. */
+  integrity: IntegrityFlag | null;
+  /** `id:revision` of a check the user dismissed (a newer revision shows again). */
+  integrityDismissed: string | null;
 }
 
 /** Actions that originate in the overlay itself (not from the backend). */
@@ -123,7 +131,8 @@ export type LocalAction =
   | { type: "LOCAL_NOTICE"; level: NoticeLevel; message: string }
   | { type: "LOCAL_DISMISS_NOTICE"; id: number }
   | { type: "LOCAL_PRIVACY_STATUS"; status: CapturePrivacyStatus }
-  | { type: "LOCAL_CLEAR_STOPPED" };
+  | { type: "LOCAL_CLEAR_STOPPED" }
+  | { type: "LOCAL_DISMISS_INTEGRITY" };
 
 export type OverlayAction = MeetingEvent | LocalAction;
 
@@ -152,6 +161,8 @@ export const INITIAL_STATE: OverlayState = {
   levels: {},
   notices: [],
   noticeSeq: 0,
+  integrity: null,
+  integrityDismissed: null,
 };
 
 // ---------------------------------------------------------------------------
@@ -230,6 +241,8 @@ function voiceCommandLabel(c: VoiceCommand): string {
       return "detailed";
     case "ask":
       return `ask “${c.text}”`;
+    case "catch_up":
+      return `catch me up (last ${c.text} minutes)`;
   }
 }
 
@@ -271,6 +284,7 @@ function onAnswerStarted(
         final: false,
         pinned: false,
         firstContent: false,
+        extracted: false,
       },
     };
   }
@@ -357,6 +371,7 @@ export function reduceOverlay(state: OverlayState, ev: OverlayAction): OverlaySt
             category: p.category ?? s.category,
             style: p.style ?? s.style,
             firstContent: true,
+            extracted: s.provider === "extractive",
           },
         };
       }
@@ -422,7 +437,9 @@ export function reduceOverlay(state: OverlayState, ev: OverlayAction): OverlaySt
     case "QUESTION_DETECTED": {
       const q = ev.question;
       if (state.meetingId && q.meetingId !== state.meetingId) return state;
-      if (state.mode !== "candidate" || !q.requiresResponse || !q.isQuestion) return state;
+      const answerable =
+        state.mode === "candidate" || (state.mode === "workplace" && q.speakerRole !== "user");
+      if (!answerable || !q.requiresResponse || !q.isQuestion) return state;
       if (state.primary && state.primary.questionId === q.id) return state;
       return { ...state, pendingQuestion: q };
     }
@@ -463,6 +480,8 @@ export function reduceOverlay(state: OverlayState, ev: OverlayAction): OverlaySt
         suggestedNextTopic: null,
         pinned: [],
         levels: {},
+        integrity: null,
+        integrityDismissed: null,
       };
 
     case "MEETING_STATE_CHANGED": {
@@ -490,6 +509,8 @@ export function reduceOverlay(state: OverlayState, ev: OverlayAction): OverlaySt
           suggestedNextTopic: null,
           pinned: [],
           levels: {},
+          integrity: null,
+          integrityDismissed: null,
         };
       }
       const ended = ev.state === "idle" || ev.state === "completed";
@@ -590,6 +611,30 @@ export function reduceOverlay(state: OverlayState, ev: OverlayAction): OverlaySt
     case "LOCAL_DISMISS_QUESTION":
       return state.pendingQuestion ? { ...state, pendingQuestion: null } : state;
 
+    // -- answer integrity (interviewer mode) ----------------------------------
+    case "WORKPLACE_UPDATED":
+      // The workplace board is shown in the main window, not the overlay.
+      return state;
+
+    case "INTEGRITY_CHECKED": {
+      const f = ev.flag;
+      if (state.meetingId && f.meetingId !== state.meetingId) return state;
+      const cur = state.integrity;
+      // A re-check of the same answer never goes back to an older revision,
+      // and a check of an earlier answer never replaces a later one.
+      if (cur && cur.id === f.id && cur.revision > f.revision) return state;
+      if (cur && cur.id !== f.id && cur.answerStartMs > f.answerStartMs) return state;
+      return { ...state, integrity: f };
+    }
+
+    case "LOCAL_DISMISS_INTEGRITY":
+      return state.integrity
+        ? {
+            ...state,
+            integrityDismissed: `${state.integrity.id}:${state.integrity.revision}`,
+          }
+        : state;
+
     // Not rendered by the overlay.
     case "SCREEN_UPDATED":
     case "CLAIMS_EXTRACTED":
@@ -639,6 +684,7 @@ export function hydrateFromSnapshot(prev: OverlayState, s: EngineSnapshot): Over
           final: a.state === "complete",
           pinned: s.pinned.some((p) => p.id === a.requestId),
           firstContent: a.text.length > 0,
+          extracted: false,
         }
       : null;
   const followups: FollowupsRequest | null =
@@ -682,7 +728,17 @@ export function hydrateFromSnapshot(prev: OverlayState, s: EngineSnapshot): Over
     components: s.components,
     pinned,
     levels: {},
+    integrity: s.integrityFlags[0] ?? null,
+    integrityDismissed: prev.integrityDismissed,
   };
+}
+
+/** The integrity check to show (interviewer mode, not dismissed). */
+export function visibleIntegrity(s: OverlayState): IntegrityFlag | null {
+  const f = s.integrity;
+  if (!f || s.mode !== "interviewer") return null;
+  if (s.integrityDismissed === `${f.id}:${f.revision}`) return null;
+  return f;
 }
 
 /**
@@ -775,6 +831,8 @@ export function hudLabel(s: OverlayState): string {
   if (p && p.state === "streaming") {
     return p.kind === "candidate_answer" ? `Q detected${suffix}` : "Answering…";
   }
+  const flag = visibleIntegrity(s);
+  if (flag && isElevated(flag.level)) return "Answer flagged · worth a follow-up";
   if (s.mode === "interviewer" && s.followups && s.followups.questions.length > 0) {
     const n = s.followups.questions.length;
     return `${n} follow-up${n === 1 ? "" : "s"}`;
@@ -787,7 +845,14 @@ export type RetryPlan =
   | { kind: "refine"; requestId: string; refinement: Refinement }
   | { kind: "answer"; question: string | null }
   | { kind: "ask"; prompt: string }
-  | { kind: "clarify" };
+  | { kind: "clarify" }
+  | { kind: "catch_up"; minutes: number };
+
+/** The window of a catch-up, from its heading ("Last 5 minutes"); 5 if unknown. */
+export function catchUpMinutes(text: string | null): number {
+  const n = Number(/^Last (\d+) minutes$/.exec(text ?? "")?.[1]);
+  return Number.isInteger(n) && n >= 1 && n <= 60 ? n : 5;
+}
 
 /** What "Retry" re-runs for a failed / cancelled primary request. */
 export function retryPlan(p: PrimaryRequest): RetryPlan {
@@ -798,6 +863,8 @@ export function retryPlan(p: PrimaryRequest): RetryPlan {
         : { kind: "refine", requestId: p.requestId, refinement: "regenerate" };
     case "clarification":
       return { kind: "clarify" };
+    case "catch_up":
+      return { kind: "catch_up", minutes: catchUpMinutes(p.questionText) };
     case "refinement":
       return p.parentId
         ? { kind: "refine", requestId: p.parentId, refinement: p.refinement ?? "regenerate" }
@@ -837,6 +904,7 @@ const COMPONENT_LABELS: Record<Component, string> = {
   overlay: "Overlay",
   capture_privacy: "Capture privacy",
   hotkeys: "Hotkeys",
+  integrity: "Answer integrity",
 };
 
 export function componentLabel(c: Component): string {
@@ -861,6 +929,8 @@ export function componentSection(c: Component): string {
       return "settings/shortcuts";
     case "capture_privacy":
       return "privacy";
+    case "integrity":
+      return "settings/integrity";
     default:
       return "diagnostics";
   }

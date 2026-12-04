@@ -9,6 +9,7 @@ use openmeet_core::store::MeetingStore;
 use openmeet_core::types::*;
 use openmeet_intel::prompts::TranscriptLine;
 use openmeet_intel::topics::TopicTracker;
+use openmeet_intel::workplace::WorkplaceTracker;
 use tokio::sync::mpsc;
 
 use crate::conversation::ConvInput;
@@ -67,6 +68,8 @@ pub struct MeetingRuntime {
     pub claims: Vec<Claim>,
     pub gaps: Vec<String>,
     pub action_items: Vec<ActionItem>,
+    /// Workplace mode: the live board (decisions, action items, questions).
+    pub workplace: WorkplaceTracker,
     pub observations: Vec<ScreenObservation>,
     pub topics: TopicTracker,
     pub memory: ContextMemory,
@@ -88,6 +91,8 @@ pub struct MeetingRuntime {
     /// Last transcription error notice (unix ms) for throttling.
     pub last_transcription_notice: i64,
     pub last_level_emit: HashMap<AudioSourceKind, i64>,
+    /// Answer-integrity check state (interviewer mode, opt-in).
+    pub integrity: crate::integrity::IntegrityRun,
 }
 
 impl MeetingRuntime {
@@ -122,6 +127,7 @@ impl MeetingRuntime {
             claims: Vec::new(),
             gaps: Vec::new(),
             action_items: Vec::new(),
+            workplace: WorkplaceTracker::new(),
             observations: Vec::new(),
             topics,
             memory: ContextMemory::new(),
@@ -138,6 +144,7 @@ impl MeetingRuntime {
             vision_calls: VecDeque::new(),
             last_transcription_notice: 0,
             last_level_emit: HashMap::new(),
+            integrity: crate::integrity::IntegrityRun::default(),
             meeting,
         }
     }
@@ -273,7 +280,7 @@ impl MeetingRuntime {
     pub fn asked_questions(&self) -> Vec<String> {
         let asker = match self.meeting.mode {
             Mode::Interviewer => SpeakerRole::User,
-            Mode::Candidate => SpeakerRole::Remote,
+            Mode::Candidate | Mode::Workplace => SpeakerRole::Remote,
         };
         self.questions
             .iter()
@@ -322,16 +329,15 @@ impl MeetingRuntime {
 
     /// Appends a segment to the open answer when spoken by the answerer.
     pub fn extend_answer(&mut self, segment: &TranscriptSegment) {
-        if let Some(open) = self.open_answer.as_mut() {
-            if open.speaker_role == segment.speaker_role
-                || open.speaker_role == SpeakerRole::Unknown
-            {
-                if !open.text.is_empty() {
-                    open.text.push(' ');
-                }
-                open.text.push_str(&segment.text);
-                open.segment_ids.push(segment.id.clone());
+        if let Some(open) = self.open_answer.as_mut()
+            && (open.speaker_role == segment.speaker_role
+                || open.speaker_role == SpeakerRole::Unknown)
+        {
+            if !open.text.is_empty() {
+                open.text.push(' ');
             }
+            open.text.push_str(&segment.text);
+            open.segment_ids.push(segment.id.clone());
         }
     }
 
@@ -347,10 +353,10 @@ impl MeetingRuntime {
 
     pub fn to_record(&self) -> MeetingRecord {
         let mut answers = self.answers.clone();
-        if let Some(open) = &self.open_answer {
-            if !open.text.trim().is_empty() {
-                answers.push(open.clone());
-            }
+        if let Some(open) = &self.open_answer
+            && !open.text.trim().is_empty()
+        {
+            answers.push(open.clone());
         }
         MeetingRecord {
             meeting: self.meeting.clone(),
@@ -363,6 +369,7 @@ impl MeetingRuntime {
             observations: self.observations.clone(),
             action_items: self.action_items.clone(),
             summary: self.summary.clone(),
+            integrity_flags: self.integrity.flags.clone(),
         }
     }
 }

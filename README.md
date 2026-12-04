@@ -15,6 +15,11 @@ always-on-top HUD — so you never have to leave the meeting window.
   based on what the candidate actually said, with the reason for each, topic
   coverage, duplicate avoidance and a post-interview summary. No scores, no
   hiring recommendations — the human decides.
+* **Workplace mode** — for ordinary team meetings (stand-ups, reviews,
+  planning, 1:1s): a live board of decisions, action items with owner and due
+  date, and open questions; answers to questions put to you; a "Catch me up"
+  summary; and minutes with a follow-up message when the meeting ends. Nobody
+  is interviewed or scored. See [docs/WORKPLACE.md](docs/WORKPLACE.md).
 
 OpenMeet is a copilot, not an autonomous participant: it never speaks into the
 meeting. It is **local-first** (local transcription, local LLMs, local OCR and
@@ -39,19 +44,32 @@ question, never a verdict.
 
 | Model | The question it answers | Trained on | Method | Result on unseen data |
 |---|---|---|---|---|
-| **Reading detector** | From 10 s of eye movements, is the person reading? | GazeBase (322 people), degraded to webcam quality; Reading in the Wild (81 people, real life) | Small 1-D CNN on the gaze trace (10 samples per second) | **98.8%** balanced accuracy on 64 unseen GazeBase people; **83.0%** on real-world reading |
-| **Gaze model** | Where are the eyes looking, from a webcam face image? | MPIIFaceGaze (37,667 webcam images, 15 people) | ResNet-18 transfer learning from a gaze-trained network | **4.54°** average error, against 7.18° for the MediaPipe method used today |
-| **AI-written answer detector** | Does this answer's transcript read like AI-written text? | HC3 (human vs ChatGPT answers) | TF-IDF word features with logistic regression | **97.9%** balanced accuracy on unseen questions (AUC 0.998) |
+| **Reading detector** (the shipped network) | From 10 s of eye movements, is the person reading? | GazeBase (322 people), degraded to webcam quality | Small 1-D CNN on the gaze trace (10 samples per second), three seeds averaged | **98.8%** balanced accuracy on 64 unseen GazeBase people with webcam-quality noise. Not yet scored on real-world reading with this network |
+| **Reading detector, real-world model** (not shipped) | Same question, for everyday reading | Reading in the Wild (81 people wearing eye-tracking glasses) | The same kind of CNN, trained and tested on its own people | **83.0%** balanced accuracy per 10 s window with eye-tracker input; 79.1% with webcam-style noise |
+| **Gaze model** (not yet in the app) | Where are the eyes looking, from a webcam face image? | MPIIFaceGaze (37,667 webcam images, 15 people) | ResNet-18 transfer learning from a gaze-trained network | **4.54°** average error, against 7.18° for the MediaPipe method used today |
+| **AI-written answer detector** (v2, shipped) | Does this answer's transcript read like AI-written text? | HC3 (human vs ChatGPT answers) plus 54 interview-style question and answer pairs | TF-IDF word features with logistic regression | **98.0%** balanced accuracy on unseen HC3 questions (AUC 0.998); at its `high` level it catches 97.8% of AI answers and flags 1.8% of human ones |
+
+Two more integrity signals are not trained models. **Echo similarity** compares
+an answer with two answers that Llama 3.2 writes to the same question
+(embeddings and cosine similarity); its thresholds were measured on HC3 public
+data (ROC-AUC 0.876) and are marked calibrated for that data. **Delivery**
+compares the timing of an answer with the candidate's first three answers; its
+weights and thresholds are set by hand and it is **uncalibrated**. The early
+reading detector, which scores 3 to 10 seconds of gaze, is hand-tuned and
+uncalibrated as well. It counts at most as *possible*. No signal has been
+calibrated on real interviews yet.
 
 **New to machine learning?** Read the beginner's guide,
 [docs/MODELS.md](docs/MODELS.md). It explains what each model does, the data
 and features behind it, how it was trained and tested, the results and their
-limits, with a glossary of the terms used.
+limits, with a glossary of the terms used. All measured numbers, with how they
+were measured, are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-The training code lives on the `feature/gaze-detection` and
-`feature/echo-detection` branches. The models run inside the local AI sidecar
-(`local-ai/integrity`, branch `feature/integrity-check`) and the browser
-interview room (`local-ai/room`, branch `feature/interview-room`).
+Where the code is: the training code is in `training/gaze-detection` and
+`training/echo-detection`. The models run inside the local AI sidecar
+(`local-ai/integrity`), and the browser interview room is in `local-ai/room`.
+The shared definitions, thresholds and test fixtures of the integrity check are
+in [`spec/integrity/`](spec/integrity/README.md).
 
 ---
 
@@ -85,6 +103,25 @@ interview room (`local-ai/room`, branch `feature/interview-room`).
 * Interviewer tools: claim extraction, gap detection, topic tracking with a
   suggested next area, semantic duplicate detection for follow-ups.
 * Optional voice commands ("OpenMeet, give me a follow-up").
+
+**Interviews and team meetings**
+* **Answer-integrity check** (interviewer mode, off by default): after each
+  candidate answer, four signals (AI-written text, similarity to an LLM's
+  answer, delivery timing, eye movements that look like reading) are combined
+  into one flag, shown privately with its evidence. It is a reason to ask a
+  follow-up question, never a verdict. See
+  [docs/INTEGRITY.md](docs/INTEGRITY.md).
+* **OpenMeet Room**: a one-to-one interview room in the browser, hosted from the
+  interviewer's own computer (`local-ai/room`). The candidate only opens a link.
+  Transcription, the integrity signals and follow-up questions run on the
+  interviewer's computer by default. Access from other networks uses an
+  optional Cloudflare tunnel, which is off unless it is started. See
+  [local-ai/room/README.md](local-ai/room/README.md).
+* **Workplace mode** (stand-ups, reviews, planning, 1:1s): a live board of
+  decisions, action items with owner and due date, and open questions; a
+  "Catch me up" summary; and minutes with a follow-up message when the meeting
+  ends. Nobody is interviewed or scored. See
+  [docs/WORKPLACE.md](docs/WORKPLACE.md).
 
 **Privacy & control**
 * Nothing is captured until you start a meeting; screen context is off unless
@@ -128,7 +165,9 @@ A Rust core (Tauri 2) runs the real-time pipeline — audio capture, VAD,
 transcription, question detection, context assembly, request orchestration with
 cancellation and stale-response protection, streaming, storage — and emits
 typed events to two React windows: the overlay and the secondary main window.
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Diagrams of the whole system
+(data flow diagrams, all 14 UML diagram types, ER diagrams, flowcharts and C4
+views) are in [diagrams/](diagrams/README.md).
 
 | Layer | Technology |
 |-------|-----------|
@@ -151,6 +190,20 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Capture exclusion | ✅ Windows 10 2004+ | ⚠️ best effort | ❌ not supported |
 
 Windows is the primary development platform and the only one verified on real hardware so far (capture, loopback audio, OCR, capture exclusion, hotkeys). CI compiles and runs the test suites on Windows, macOS and Linux; platform-specific behaviour on macOS and Linux still needs hands-on testing — reports are welcome.
+
+## Quick start
+
+On Windows 11, from a clone of this repository:
+
+```powershell
+npm ci
+powershell -ExecutionPolicy Bypass -File scripts\setup-local-ai.ps1   # once: local AI sidecar
+npx tauri build                                                        # builds target\release\openmeet.exe
+powershell -ExecutionPolicy Bypass -File scripts\start-openmeet.ps1    # starts the sidecar and the app
+```
+
+The full guide (prerequisites, the interview room, troubleshooting and where
+files go) is in [docs/RUNNING.md](docs/RUNNING.md).
 
 ## Installation
 
@@ -177,7 +230,8 @@ npm run tauri dev
 Prerequisites, tests, developer tools and packaging:
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Crate contracts:
 [docs/INTERNALS.md](docs/INTERNALS.md); frontend contract:
-[docs/FRONTEND.md](docs/FRONTEND.md).
+[docs/FRONTEND.md](docs/FRONTEND.md). Measured latency, transcription
+accuracy, detection rates and false flags: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## AI providers
 
@@ -190,6 +244,13 @@ Prerequisites, tests, developer tools and packaging:
 
 Mix and match freely. Details, defaults and model rules:
 [docs/PROVIDERS.md](docs/PROVIDERS.md).
+
+The interview room (`local-ai/room`) is local by default. Two options send data
+online and must be asked for: `--transcription groq` sends the candidate's audio
+to Groq for transcription, and `--followups online` sends the interviewer's
+questions and the text of answers to Google Gemini. `start-room.ps1 -Cloud`
+turns both on, together with the tunnel. The room says what goes online before
+it starts. See [local-ai/room/README.md](local-ai/room/README.md).
 
 ## Local mode
 
@@ -208,6 +269,10 @@ configuration. When a cloud provider is configured, the UI labels it as
 * Audio is never written to disk; screenshots only if you explicitly enable it.
 * Retention: do not retain / 1 / 7 (default) / 30 days / until deleted;
   one-click delete-all.
+* The interview room makes two kinds of network request of its own: the browsers
+  ask Google's public STUN server for a route for the video call, and with
+  `--tunnel` the server downloads `cloudflared` once from GitHub. No media passes
+  through STUN.
 
 Read [PRIVACY.md](PRIVACY.md) for exactly what is processed, sent and stored.
 
@@ -232,20 +297,52 @@ logs, dependency auditing in CI. Report vulnerabilities privately — see
 
 ## Roadmap
 
-**Phase 1** — Desktop overlay · audio · transcription · candidate mode ·
-interviewer mode *(this release)*
+**Done (in `main`)**
+* Desktop overlay, audio, transcription, candidate, interviewer and workplace
+  modes.
+* Screen context, local OCR, local Whisper, Ollama and embeddings, and hybrid
+  retrieval, with cloud providers as opt-in options.
+* The answer-integrity check in the desktop app and in the interview room
+  (`docs/INTEGRITY.md`, `spec/integrity/`).
+* The OpenMeet Room, with its optional tunnel and opt-in Groq and Gemini; it
+  keeps the interviewer's question even when its transcript is slow.
+* Benchmarks (`docs/BENCHMARKS.md`) and diagrams of the whole system,
+  workplace mode included (`diagrams/`).
+* A Windows build, a one-command start script and a run guide
+  (`docs/RUNNING.md`).
 
-**Phase 2** — Screen context · local models · better retrieval *(screen
-context, OCR, local Whisper/LLM/embeddings and hybrid retrieval ship today;
-next: on-device vision models out of the box, cross-meeting retrieval)*
+**Next**
+* Calibrate the integrity thresholds on our own labelled interviews; the
+  collection kit is in `training/data-collection`. Until then, every signal is
+  a reason to ask a question, not a measurement.
+* Delivery signal: measure it with Whisper's word timings on public data
+  (`training/echo-detection`), and check the early reading detector.
+* Score the shipped reading network on real-world reading.
+* Screen context: on-device vision models out of the box.
 
-**Phase 3** — Multi-monitor polish · advanced interviewer workflows (question
-banks, structured interview plans, rubric-free note templates) · meeting
-knowledge base
+**Later**
+* Advanced interviewer workflows (question banks, structured interview plans,
+  note templates) and a meeting knowledge base; cross-meeting retrieval.
+* Plugin ecosystem (transcription, LLM, vision, knowledge-source and export
+  providers built on the existing provider traits), provider marketplace,
+  advanced local inference (streaming on-device ASR, diarization).
 
-**Phase 4** — Plugin ecosystem (transcription, LLM, vision, knowledge-source
-and export providers built on the existing provider traits) · provider
-marketplace · advanced local inference (streaming on-device ASR, diarization)
+## Documentation
+
+* [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): components, data flow,
+  database, failure modes. [docs/INTERNALS.md](docs/INTERNALS.md): the
+  contracts between the Rust crates. [docs/FRONTEND.md](docs/FRONTEND.md): the
+  React windows, events and commands.
+* [docs/INTEGRITY.md](docs/INTEGRITY.md): the answer-integrity check in the app.
+  [local-ai/room/README.md](local-ai/room/README.md): the OpenMeet Room.
+* [docs/WORKPLACE.md](docs/WORKPLACE.md): workplace mode.
+* [docs/MODELS.md](docs/MODELS.md): a beginner's guide to the trained models.
+  [docs/BENCHMARKS.md](docs/BENCHMARKS.md): measured latency, transcription
+  accuracy, detection rates and false flags.
+* [docs/RUNNING.md](docs/RUNNING.md): running OpenMeet step by step.
+* [docs/PROVIDERS.md](docs/PROVIDERS.md), [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+* [diagrams/](diagrams/README.md): data flow, UML, ER, flowcharts and C4 views.
+* [PRIVACY.md](PRIVACY.md), [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Contributing
 

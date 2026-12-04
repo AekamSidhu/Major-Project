@@ -28,6 +28,7 @@ fn mode_label(mode: Mode) -> &'static str {
     match mode {
         Mode::Candidate => "Candidate",
         Mode::Interviewer => "Interviewer",
+        Mode::Workplace => "Workplace",
     }
 }
 
@@ -94,6 +95,32 @@ fn all_followups(record: &MeetingRecord) -> Vec<&FollowUpQuestion> {
 
 fn speaker(record: &MeetingRecord, role: SpeakerRole) -> &'static str {
     role.label(record.meeting.mode)
+}
+
+/// Explains what an integrity flag is (every export that contains flags).
+const INTEGRITY_NOTE: &str = "Signals for the interviewer, never verdicts: each flag is a reason \
+to ask a follow-up question. Uncalibrated signals are marked; thresholds are not yet calibrated on \
+real interviews.";
+
+/// Integrity flags in answer order.
+fn integrity_flags(record: &MeetingRecord) -> Vec<&openmeet_core::integrity::IntegrityFlag> {
+    let mut flags: Vec<_> = record.integrity_flags.iter().collect();
+    flags.sort_by_key(|f| (f.answer_start_ms, f.created_at));
+    flags
+}
+
+/// Evidence lines of a flag: the answer range, then every signal's evidence.
+fn integrity_lines(flag: &openmeet_core::integrity::IntegrityFlag) -> Vec<String> {
+    let mut lines = vec![crate::integrity::evidence::answer_range(
+        flag.answer_start_ms,
+        flag.answer_end_ms,
+    )];
+    for s in &flag.signals {
+        for e in &s.evidence {
+            lines.push(format!("{}: {}", s.name.label(), e.trim()));
+        }
+    }
+    lines
 }
 
 /// Markdown export.
@@ -182,6 +209,21 @@ pub fn render_markdown(record: &MeetingRecord, parts: &ExportParts) -> String {
                     },
                     f.reason.trim()
                 ));
+            }
+        }
+    }
+    if parts.integrity {
+        let flags = integrity_flags(record);
+        if !flags.is_empty() {
+            out.push_str(&format!("\n## Answer integrity\n\n_{INTEGRITY_NOTE}_\n"));
+            for f in flags {
+                out.push_str(&format!("\n### {}\n\n", f.headline.trim()));
+                if let Some(q) = f.question_text.as_deref().filter(|q| !q.trim().is_empty()) {
+                    out.push_str(&format!("Question: {}\n\n", q.trim()));
+                }
+                for line in integrity_lines(f) {
+                    out.push_str(&format!("- {line}\n"));
+                }
             }
         }
     }
@@ -294,6 +336,21 @@ pub fn render_text(record: &MeetingRecord, parts: &ExportParts) -> String {
             }
         }
     }
+    if parts.integrity {
+        let flags = integrity_flags(record);
+        if !flags.is_empty() {
+            out.push_str(&format!("\nANSWER INTEGRITY\n\n{INTEGRITY_NOTE}\n"));
+            for f in flags {
+                out.push_str(&format!("\n{}\n", f.headline.trim()));
+                if let Some(q) = f.question_text.as_deref().filter(|q| !q.trim().is_empty()) {
+                    out.push_str(&format!("  Question: {}\n", q.trim()));
+                }
+                for line in integrity_lines(f) {
+                    out.push_str(&format!("  - {line}\n"));
+                }
+            }
+        }
+    }
     if parts.transcript {
         out.push_str("\nTRANSCRIPT\n\n");
         for s in record.segments.iter().filter(|s| s.is_final) {
@@ -360,6 +417,13 @@ pub fn render_json(record: &MeetingRecord, parts: &ExportParts) -> String {
             serde_json::to_value(f).unwrap_or(Value::Null),
         );
     }
+    if parts.integrity && !record.integrity_flags.is_empty() {
+        root.insert(
+            "integrityFlags".into(),
+            serde_json::to_value(integrity_flags(record)).unwrap_or(Value::Null),
+        );
+        root.insert("integrityNote".into(), json!(INTEGRITY_NOTE));
+    }
     if parts.transcript {
         let segs: Vec<&TranscriptSegment> = record.segments.iter().filter(|s| s.is_final).collect();
         root.insert(
@@ -388,6 +452,9 @@ fn dedup_push(list: &mut Vec<String>, item: String, max: usize) {
 /// decisions, action items, technical topics; interviewer coverage notes.
 /// `generated_by` is "extractive".
 pub fn extractive_summary(record: &MeetingRecord) -> MeetingSummary {
+    if record.meeting.mode == Mode::Workplace {
+        return crate::workplace::extractive_minutes(record);
+    }
     let m = &record.meeting;
     let mode = m.mode;
     let finals: Vec<&TranscriptSegment> = record.segments.iter().filter(|s| s.is_final).collect();
@@ -542,18 +609,17 @@ pub fn extractive_summary(record: &MeetingRecord) -> MeetingSummary {
         }
         let mut clarification = Vec::new();
         for a in &record.answers {
-            if word_count(&a.text) < 12 {
-                if let Some(q) = a
+            if word_count(&a.text) < 12
+                && let Some(q) = a
                     .question_id
                     .as_ref()
                     .and_then(|id| record.questions.iter().find(|q| &q.id == id))
-                {
-                    dedup_push(
-                        &mut clarification,
-                        format!("Short answer to: {}", truncate_to_tokens(&q.question, 30)),
-                        10,
-                    );
-                }
+            {
+                dedup_push(
+                    &mut clarification,
+                    format!("Short answer to: {}", truncate_to_tokens(&q.question, 30)),
+                    10,
+                );
             }
         }
         for c in record
@@ -604,6 +670,7 @@ pub fn extractive_summary(record: &MeetingRecord) -> MeetingSummary {
         technical_topics,
         follow_up_suggestions,
         interviewer,
+        workplace: None,
         markdown: String::new(),
         generated_at: now_ms(),
         generated_by: "extractive".to_string(),
@@ -642,7 +709,7 @@ mod tests {
         };
         let (asker, answerer) = match mode {
             Mode::Interviewer => (SpeakerRole::User, SpeakerRole::Remote),
-            Mode::Candidate => (SpeakerRole::Remote, SpeakerRole::User),
+            Mode::Candidate | Mode::Workplace => (SpeakerRole::Remote, SpeakerRole::User),
         };
         let q = DetectedQuestion {
             id: "q1".into(),
@@ -734,6 +801,7 @@ mod tests {
             observations: vec![],
             action_items: vec![],
             summary: None,
+            integrity_flags: vec![],
         }
     }
 
@@ -757,10 +825,61 @@ mod tests {
                 transcript: true,
                 questions: false,
                 followups: false,
+                integrity: false,
             },
         );
         assert!(!only.contains("## Summary"));
         assert!(only.contains("## Transcript"));
+        assert!(!all.contains("## Answer integrity"), "no flags, no section");
+    }
+
+    fn flagged(mode: Mode) -> MeetingRecord {
+        use openmeet_core::integrity::*;
+        let mut r = record(mode);
+        r.integrity_flags.push(IntegrityFlag {
+            id: "a1".into(),
+            meeting_id: "m1".into(),
+            question_id: Some("q1".into()),
+            question_text: Some("How would you design a rate limiter?".into()),
+            answer_start_ms: 1_434_000,
+            answer_end_ms: 1_500_000,
+            answer_words: 120,
+            level: IntegrityLevel::Possible,
+            elevated: vec![IntegritySignalName::AiText],
+            headline: crate::integrity::evidence::headline(IntegrityLevel::Possible).into(),
+            signals: vec![crate::integrity::evidence::ai_text_signal(
+                0.91,
+                IntegrityLevel::High,
+                true,
+            )],
+            revision: 2,
+            spec_version: 1,
+            created_at: 1,
+            updated_at: 2,
+        });
+        r
+    }
+
+    #[test]
+    fn integrity_flags_are_exported_as_signals_not_verdicts() {
+        let r = flagged(Mode::Interviewer);
+        let md = render_markdown(&r, &ExportParts::default());
+        assert!(md.contains("## Answer integrity"), "{md}");
+        assert!(md.contains("never verdicts"));
+        assert!(md.contains("### Possible AI-assisted answer — worth a follow-up"));
+        assert!(md.contains("- Answer at 23:54–25:00"));
+        assert!(md.contains("- AI-written text: AI-written text score 0.91 (high)"));
+        let t = render_text(&r, &ExportParts::default());
+        assert!(t.contains("ANSWER INTEGRITY"));
+        let j: Value = serde_json::from_str(&render_json(&r, &ExportParts::default())).unwrap();
+        assert_eq!(j["integrityFlags"][0]["level"], "possible");
+        let off = ExportParts {
+            integrity: false,
+            ..ExportParts::default()
+        };
+        assert!(!render_markdown(&r, &off).contains("Answer integrity"));
+        let j: Value = serde_json::from_str(&render_json(&r, &off)).unwrap();
+        assert!(j.get("integrityFlags").is_none());
     }
 
     #[test]
@@ -783,6 +902,7 @@ mod tests {
                 transcript: false,
                 questions: false,
                 followups: true,
+                integrity: false,
             },
         ))
         .unwrap();

@@ -10,8 +10,8 @@ use openmeet_core::ids::{Id, new_id, now_ms};
 use openmeet_core::providers::TranscriptionEvent;
 use openmeet_core::types::*;
 use openmeet_intel::claims::{extract_action_items, extract_claims};
-use openmeet_intel::detect::voice::parse_voice_command;
-use openmeet_intel::detect::{DetectionInput, DetectionResult, detect};
+use openmeet_intel::detect::voice::parse_voice_command_in;
+use openmeet_intel::detect::{DetectionInput, DetectionResult, addressed_to_listener, detect};
 use openmeet_intel::prompts::TranscriptLine;
 use openmeet_intel::text::{estimate_tokens, word_count};
 use tokio::sync::mpsc;
@@ -38,6 +38,8 @@ pub enum ConvInput {
     Draft(TranscriptDraft),
     /// Interviewer mode: the turn-end timer for `version` fired.
     TurnTimer { version: u64 },
+    /// Interviewer mode, integrity check: the candidate may have paused.
+    IntegrityTimer { version: u64 },
 }
 
 /// Work decided while holding the state lock, executed after releasing it.
@@ -191,6 +193,7 @@ impl Engine {
                     if rt.mode() == Mode::Interviewer && rt.role_for(source) != SpeakerRole::User {
                         // The candidate keeps talking: invalidate the turn-end timer.
                         rt.turn.version += 1;
+                        crate::integrity::on_candidate_speech_started(rt);
                     }
                 }
             }
@@ -301,6 +304,7 @@ impl Engine {
                 }
             }
             ConvInput::TurnTimer { version } => self.on_turn_timer(meeting_id, version),
+            ConvInput::IntegrityTimer { version } => self.on_integrity_timer(meeting_id, version),
         }
     }
 
@@ -325,6 +329,7 @@ impl Engine {
         let mut actions: Vec<Action> = Vec::new();
         let mut embed_jobs: Vec<EmbedJob> = Vec::new();
         let mut persist_ops: Vec<PersistOp> = Vec::new();
+        let mut integrity_actions: Vec<crate::integrity::IntegrityAction> = Vec::new();
         let mut detection_ms: Option<f64> = None;
 
         let store = {
@@ -338,6 +343,16 @@ impl Engine {
             };
             rt.pending_utterances.remove(&d.utterance_id);
             let segment = segment_from_draft(rt, &d);
+            // Word timings on the meeting clock (integrity delivery signal).
+            let words: Option<Vec<WordTiming>> = d.words.as_ref().map(|ws| {
+                ws.iter()
+                    .map(|w| WordTiming {
+                        word: w.word.clone(),
+                        start_ms: rt.rel_ms(w.start_ms),
+                        end_ms: rt.rel_ms(w.end_ms),
+                    })
+                    .collect()
+            });
             if segment.text.is_empty() {
                 return;
             }
@@ -372,7 +387,7 @@ impl Engine {
 
             // Optional voice commands from the user's own microphone.
             let voice = (settings.general.voice_commands && role != SpeakerRole::Remote)
-                .then(|| parse_voice_command(&segment.text))
+                .then(|| parse_voice_command_in(&segment.text, mode))
                 .flatten();
             if let Some(cmd) = voice {
                 events.push(MeetingEvent::VoiceCommandRecognized {
@@ -384,6 +399,12 @@ impl Engine {
             } else {
                 // Claims, action items, topics.
                 let claims = extract_claims(&segment);
+                // Workplace mode feeds the board with the same claims.
+                let board_claims = if mode == Mode::Workplace {
+                    claims.clone()
+                } else {
+                    Vec::new()
+                };
                 if !claims.is_empty() {
                     rt.claims.extend(claims.iter().cloned());
                     persist_ops.push(PersistOp::Claims(claims.clone()));
@@ -397,8 +418,14 @@ impl Engine {
                     }
                     events.push(MeetingEvent::ClaimsExtracted { claims });
                 }
-                let items = extract_action_items(&segment);
-                if !items.is_empty() {
+                let items = extract_action_items(&segment, mode);
+                // Workplace mode: the board keeps the items (upserts by id).
+                let board_items = if mode == Mode::Workplace {
+                    items.clone()
+                } else {
+                    Vec::new()
+                };
+                if mode != Mode::Workplace && !items.is_empty() {
                     rt.action_items.extend(items.iter().cloned());
                     persist_ops.push(PersistOp::ActionItems(items));
                     events.push(MeetingEvent::ActionItemsUpdated {
@@ -424,6 +451,9 @@ impl Engine {
                     mode,
                     last_question: rt.questions.last(),
                 });
+                // Ambiguous detections are confirmed by the LLM (when enabled)
+                // in candidate and workplace mode.
+                let semantic_mode = matches!(mode, Mode::Candidate | Mode::Workplace);
                 // Final transcript received -> detection decided.
                 detection_ms = Some(received.elapsed().as_secs_f64() * 1000.0);
                 let threshold = settings.assistant.detection_threshold;
@@ -432,7 +462,7 @@ impl Engine {
                 if result.is_question {
                     let asker_is_user = role == SpeakerRole::User;
                     let accept = match mode {
-                        Mode::Candidate => result.confidence >= threshold,
+                        Mode::Candidate | Mode::Workplace => result.confidence >= threshold,
                         Mode::Interviewer if asker_is_user => result.confidence >= threshold * 0.85,
                         Mode::Interviewer => {
                             result.requires_response && result.confidence >= threshold
@@ -463,16 +493,28 @@ impl Engine {
                         // answers this question.
                         let answers_question = match mode {
                             Mode::Candidate => role != SpeakerRole::User,
+                            Mode::Workplace => role != q.speaker_role,
                             Mode::Interviewer => asker_is_user || role == SpeakerRole::Unknown,
                         };
-                        if answers_question {
-                            if let Some(prev) = rt.open_answer_for(&q) {
-                                remember_answer(rt, &prev, &mut persist_ops, &mut embed_jobs);
-                            }
+                        if answers_question && let Some(prev) = rt.open_answer_for(&q) {
+                            remember_answer(rt, &prev, &mut persist_ops, &mut embed_jobs);
                         }
                         if mode == Mode::Interviewer && asker_is_user {
                             // A new interviewer question starts a new candidate turn.
                             rt.turn.reset();
+                        }
+                        if mode == Mode::Interviewer
+                            && (asker_is_user || role == SpeakerRole::Unknown)
+                        {
+                            // The candidate's previous answer is final; the
+                            // next one answers this question.
+                            integrity_actions.extend(crate::integrity::on_interviewer_question(
+                                rt,
+                                &settings,
+                                &q,
+                                &segment,
+                                words.as_deref(),
+                            ));
                         }
                         if active
                             && mode == Mode::Candidate
@@ -480,9 +522,18 @@ impl Engine {
                             && settings.assistant.auto_answer
                         {
                             actions.push(Action::Answer(q));
+                        } else if active
+                            && mode == Mode::Workplace
+                            && q.requires_response
+                            && q.speaker_role != SpeakerRole::User
+                            && settings.assistant.auto_answer
+                            && addressed_to_listener(&q.question)
+                        {
+                            // Only questions put to the user get a suggestion.
+                            actions.push(Action::Answer(q));
                         }
                     } else if active
-                        && mode == Mode::Candidate
+                        && semantic_mode
                         && result.requires_response
                         && result.ambiguous
                         && settings.assistant.semantic_detection
@@ -495,7 +546,7 @@ impl Engine {
                         });
                     }
                 } else if active
-                    && mode == Mode::Candidate
+                    && semantic_mode
                     && role != SpeakerRole::User
                     && result.ambiguous
                     && settings.assistant.semantic_detection
@@ -512,12 +563,44 @@ impl Engine {
                     rt.extend_answer(&segment);
                 }
 
+                // Workplace mode: the live board (decisions, action items,
+                // open questions, clarifying questions).
+                if mode == Mode::Workplace {
+                    let accepted = is_accepted_question
+                        .then(|| rt.questions.last().cloned())
+                        .flatten();
+                    let update = rt.workplace.observe(
+                        &segment,
+                        &board_claims,
+                        board_items,
+                        accepted.as_ref(),
+                    );
+                    if !update.items.is_empty() {
+                        persist_ops.push(PersistOp::ActionItems(update.items.clone()));
+                    }
+                    if update.changed {
+                        rt.action_items = rt.workplace.action_items();
+                        events.push(MeetingEvent::ActionItemsUpdated {
+                            items: rt.action_items.clone(),
+                        });
+                        events.push(MeetingEvent::WorkplaceUpdated {
+                            board: rt.workplace.board(),
+                        });
+                    }
+                }
+
                 // Interviewer mode: accumulate the candidate's turn.
                 if mode == Mode::Interviewer
                     && role != SpeakerRole::User
                     && !(is_accepted_question && role == SpeakerRole::Unknown)
                 {
                     rt.turn.push(&segment);
+                    integrity_actions.extend(crate::integrity::on_candidate_segment(
+                        rt,
+                        &settings,
+                        &segment,
+                        words.clone(),
+                    ));
                     if active {
                         actions.push(Action::TurnTimer {
                             version: rt.turn.version,
@@ -580,6 +663,25 @@ impl Engine {
             let _ = self.inner.embed_tx.send(job);
         }
         self.run_actions(meeting_id, actions);
+        self.run_integrity_actions(meeting_id, integrity_actions);
+    }
+
+    /// The candidate paused: check the answer so far (background).
+    fn on_integrity_timer(&self, meeting_id: &str, version: u64) {
+        let settings = self.settings();
+        let job = {
+            let mut st = self.inner.state.lock();
+            st.runtime
+                .as_mut()
+                .filter(|r| r.meeting.id == meeting_id)
+                .and_then(|rt| crate::integrity::on_timer(rt, &settings, version))
+        };
+        if let Some(job) = job {
+            self.run_integrity_actions(
+                meeting_id,
+                vec![crate::integrity::IntegrityAction::Check(Box::new(job))],
+            );
+        }
     }
 
     fn on_turn_timer(&self, meeting_id: &str, version: u64) {
@@ -611,10 +713,10 @@ impl Engine {
             rt.turn.reset();
             text
         };
-        if settings.assistant.auto_followups {
-            if let Err(e) = crate::assist::start_followups(self, turn_text) {
-                tracing::debug!(error = %e, "automatic follow-ups not started");
-            }
+        if settings.assistant.auto_followups
+            && let Err(e) = crate::assist::start_followups(self, turn_text)
+        {
+            tracing::debug!(error = %e, "automatic follow-ups not started");
         }
     }
 
@@ -676,6 +778,18 @@ impl Engine {
     }
 
     fn execute_voice_command(&self, cmd: VoiceCommand) {
+        // Workplace: "follow up" asks for the clarifying question of the latest
+        // vague decision or action item, when there is one.
+        if cmd == VoiceCommand::FollowUp
+            && let Some(question) = self.latest_clarification()
+        {
+            self.notice(
+                NoticeLevel::Info,
+                format!("Suggested clarifying question: {question}"),
+                None,
+            );
+            return;
+        }
         let latest_primary = {
             let st = self.inner.state.lock();
             st.runtime
@@ -688,6 +802,7 @@ impl Engine {
                     .to_string(),
             ),
             VoiceCommand::FollowUp => self.generate_followups(),
+            VoiceCommand::CatchUp(minutes) => self.catch_up(minutes),
             VoiceCommand::Answer => self.generate_answer(Default::default()),
             VoiceCommand::Concise => match latest_primary {
                 Some(id) => self.refine(&id, Refinement::Shorter),
@@ -708,6 +823,22 @@ impl Engine {
         if let Err(e) = result {
             self.notice(NoticeLevel::Warning, e.to_string(), None);
         }
+    }
+
+    /// Workplace mode: the clarifying question of the most recent vague
+    /// decision or action item on the live board, if there is one.
+    fn latest_clarification(&self) -> Option<String> {
+        let st = self.inner.state.lock();
+        st.runtime
+            .as_ref()
+            .filter(|r| r.meeting.mode == Mode::Workplace && r.state().is_live())
+            .and_then(|r| {
+                r.workplace
+                    .board()
+                    .clarifications
+                    .last()
+                    .map(|c| c.question.clone())
+            })
     }
 
     /// Injects a transcript line (simulation / demo).

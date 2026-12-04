@@ -19,8 +19,8 @@ use crate::timefmt::clock;
 
 /// Stable prompt identifier.
 pub const ID: &str = "topic-analysis";
-/// Prompt template version.
-pub const VERSION: u32 = 1;
+/// Prompt template version (2: workplace mode).
+pub const VERSION: u32 = 2;
 
 /// Token cap for the transcript (the newest lines are kept).
 const MAX_TRANSCRIPT_TOKENS: usize = 6_000;
@@ -40,6 +40,10 @@ fn task(mode: Mode) -> String {
         Mode::Candidate => {
             "Topics marked \"planned\" come from the user's notes: keep them \"pending\" until the \
              conversation actually reaches them."
+        }
+        Mode::Workplace => {
+            "Topics marked \"planned\" come from the meeting agenda in the user's notes: keep them \
+             \"pending\" until the conversation actually reaches them."
         }
     };
     format!(
@@ -187,14 +191,14 @@ fn parse_text_item(line: &str) -> Option<(String, TopicStatus)> {
         .trim()
         .trim_end_matches(['.', ','])
         .trim();
-    if let Some(open) = t.rfind('(') {
-        if t.ends_with(')') {
-            let inner = &t[open + 1..t.len() - 1];
-            let status = inner
-                .split(',')
-                .find_map(|part| parse_topic_status(part.trim()))?;
-            return Some((t[..open].trim().to_string(), status));
-        }
+    if let Some(open) = t.rfind('(')
+        && t.ends_with(')')
+    {
+        let inner = &t[open + 1..t.len() - 1];
+        let status = inner
+            .split(',')
+            .find_map(|part| parse_topic_status(part.trim()))?;
+        return Some((t[..open].trim().to_string(), status));
     }
     for sep in [":", " — ", " – ", " - ", "=", "->", "→"] {
         if let Some(idx) = t.rfind(sep) {
