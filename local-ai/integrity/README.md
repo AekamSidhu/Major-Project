@@ -51,6 +51,9 @@ signal counts at most as `possible`; one signal alone never makes it
 | Echo similarity | thresholds in `spec/integrity/thresholds.json` (no trained model: Llama 3.2 + bge-small) | HC3: ChatGPT vs human answers against Llama 3.2's answers; thresholds (0.8712, 0.9201) from 500 development questions | 500 test questions: ROC-AUC 0.876; honest answers flagged 18.6% at `possible`, 6.6% at `high`; but 36% at `high` on computer-science definitions (textbook answers look alike) |
 | Delivery | hand-set weights and thresholds in the spec | not calibrated | on SpiCE read sentences vs interview speech (34 speakers, 30-word stretches, no question delay measurable): ROC-AUC 0.55, and 28% of the interview stretches reach `possible` (not an interview false-positive rate, but a warning) |
 
+`models/face_landmarker.task` is Google's MediaPipe Face Landmarker (float16,
+3.8 MB, Apache 2.0). It is bundled so the sidecar works offline.
+
 Training code and full results: `training/gaze-detection`
 (`export_onnx.py`) and `training/echo-detection` (`export_content_model.py`,
 `calibrate_similarity.py`, `evaluate_delivery.py`).
@@ -190,4 +193,4 @@ question only, sent to Gemini).
 
 `onnxruntime` and `pillow` come with `requirements.txt`. Live gaze needs
 `requirements-integrity.txt` (MediaPipe, mss); the setup scripts install it.
-The face model (3.8 MB) downloads on first use into `.models/`.
+The face model is bundled in `models/` (it is downloaded into `.models/` only if that copy is missing).
