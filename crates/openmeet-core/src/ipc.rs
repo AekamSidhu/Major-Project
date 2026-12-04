@@ -244,7 +244,7 @@ pub struct EngineSnapshot {
 pub enum SimulationAction {
     /// A final transcript line from the given speaker.
     Transcript { speaker: SpeakerRole, text: String },
-    /// A question from the remote participant (candidate mode).
+    /// A question from the remote participant (workplace mode).
     Question { text: String },
     /// A candidate answer from the remote participant (interviewer mode).
     CandidateAnswer { text: String },

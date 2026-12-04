@@ -301,7 +301,7 @@ mod tests {
             focus_app_id: None,
         };
         assert!(sidecar_needed(&s, &req));
-        req.mode = Mode::Candidate;
+        req.mode = Mode::Workplace;
         assert!(!sidecar_needed(&s, &req));
     }
 }

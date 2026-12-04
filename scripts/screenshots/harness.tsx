@@ -2,7 +2,7 @@
 // a browser with a mocked Tauri backend serving demo data. Used by
 // capture.mjs to produce docs/screenshots/*.png.
 //
-//   ?scene=overlay-candidate | overlay-interviewer | overlay-integrity | main-live
+//   ?scene=overlay-workplace | overlay-interviewer | overlay-integrity | main-live
 //          | overlay-workplace | main-minutes | main-privacy | main-integrity
 //          | main-home | main-history | main-ai | main-appearance (previews only)
 
@@ -29,7 +29,7 @@ import {
   workplaceSnapshot,
 } from "./fixtures";
 
-const scene = new URLSearchParams(location.search).get("scene") ?? "overlay-candidate";
+const scene = new URLSearchParams(location.search).get("scene") ?? "overlay-workplace";
 const overlay = scene.startsWith("overlay");
 const integrity = scene === "overlay-integrity" || scene === "main-integrity";
 const interviewer =
@@ -71,8 +71,8 @@ const snapshot: EngineSnapshot = idle
   : liveSnapshot;
 // Tall enough that the candidate answer's controls are in the picture.
 const appSettings = settings(
-  workplace || minutes ? "workplace" : interviewer || integrity ? "interviewer" : "candidate",
-  scene === "overlay-candidate" || scene === "overlay-integrity" ? 760 : 560,
+  workplace || minutes ? "workplace" : interviewer || integrity ? "interviewer" : "workplace",
+  scene === "overlay-integrity" ? 760 : 560,
 );
 if (integrity) {
   appSettings.integrity.enabled = true;

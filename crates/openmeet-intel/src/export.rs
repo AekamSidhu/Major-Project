@@ -26,7 +26,6 @@ pub fn render(record: &MeetingRecord, format: ExportFormat, parts: &ExportParts)
 
 fn mode_label(mode: Mode) -> &'static str {
     match mode {
-        Mode::Candidate => "Candidate",
         Mode::Interviewer => "Interviewer",
         Mode::Workplace => "Workplace",
     }
@@ -709,7 +708,7 @@ mod tests {
         };
         let (asker, answerer) = match mode {
             Mode::Interviewer => (SpeakerRole::User, SpeakerRole::Remote),
-            Mode::Candidate | Mode::Workplace => (SpeakerRole::Remote, SpeakerRole::User),
+            Mode::Workplace => (SpeakerRole::Remote, SpeakerRole::User),
         };
         let q = DetectedQuestion {
             id: "q1".into(),
@@ -722,7 +721,7 @@ mod tests {
             category: QuestionCategory::SystemDesign,
             speaker_id: None,
             speaker_role: asker,
-            requires_response: mode == Mode::Candidate,
+            requires_response: mode == Mode::Workplace,
             method: DetectionMethod::Heuristic,
             supersedes: None,
             detected_at: 0,
@@ -884,10 +883,10 @@ mod tests {
 
     #[test]
     fn text_and_json() {
-        let r = record(Mode::Candidate);
+        let r = record(Mode::Workplace);
         let t = render_text(&r, &ExportParts::default());
         assert!(t.contains("SUMMARY") && t.contains("TRANSCRIPT"));
-        assert!(t.contains("Q (Interviewer): How would you design a rate limiter?"));
+        assert!(t.contains("Q (Others): How would you design a rate limiter?"));
         let j: Value = serde_json::from_str(&render_json(&r, &ExportParts::default())).unwrap();
         assert_eq!(j["format"], "openmeet.meeting.v1");
         assert_eq!(
@@ -937,7 +936,7 @@ mod tests {
                 "summary must not be evaluative: {word}"
             );
         }
-        let c = extractive_summary(&record(Mode::Candidate));
+        let c = extractive_summary(&record(Mode::Workplace));
         assert!(c.interviewer.is_none());
         assert!(c.open_questions.is_empty(), "the question was answered");
     }

@@ -178,7 +178,7 @@ describe("reduceOverlay — emergency stop and lifecycle", () => {
         type: "MEETING_STATE_CHANGED",
         meetingId: "m1",
         state: "active",
-        mode: "candidate",
+        mode: "workplace",
         pausedReason: null,
       },
       { type: "PROCESSING_STOPPED", reason: "Emergency stop" },
@@ -189,20 +189,20 @@ describe("reduceOverlay — emergency stop and lifecycle", () => {
       type: "MEETING_STATE_CHANGED",
       meetingId: "m1",
       state: "active",
-      mode: "candidate",
+      mode: "workplace",
       pausedReason: null,
     });
     expect(resumed.processingStopped).toBe(false);
     expect(deriveStatus(resumed).kind).toBe("listening");
   });
 
-  it("only offers questions that need the user's response in candidate mode", () => {
+  it("only offers questions that need the user's response in workplace mode", () => {
     const base = run([
       {
         type: "MEETING_STATE_CHANGED",
         meetingId: "m1",
         state: "active",
-        mode: "candidate",
+        mode: "workplace",
         pausedReason: null,
       },
     ]);
@@ -245,7 +245,7 @@ describe("reduceOverlay — emergency stop and lifecycle", () => {
         type: "MEETING_STATE_CHANGED",
         meetingId: "m1",
         state: "summarizing",
-        mode: "candidate",
+        mode: "workplace",
         pausedReason: null,
       },
       started("r1"),
@@ -254,7 +254,7 @@ describe("reduceOverlay — emergency stop and lifecycle", () => {
         type: "MEETING_STATE_CHANGED",
         meetingId: null,
         state: "idle",
-        mode: "candidate",
+        mode: "workplace",
         pausedReason: null,
       },
       delta("r1", " late"),

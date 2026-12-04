@@ -21,35 +21,35 @@ use crate::integrity::IntegrityFlag;
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum Mode {
-    /// Assists the person answering questions.
-    #[default]
-    Candidate,
     /// Assists the person asking questions.
+    #[default]
     Interviewer,
     /// Ordinary team meetings (stand-ups, reviews, planning, 1:1s) where
     /// nobody is interviewed: decisions, action items, open questions,
     /// catch-up summaries and meeting minutes.
+    ///
+    /// Settings and meetings saved by the removed "candidate" mode load as
+    /// this one.
+    #[serde(alias = "candidate")]
     Workplace,
 }
 
 impl Mode {
     /// Every mode in cycle order.
-    pub const ALL: [Mode; 3] = [Mode::Candidate, Mode::Interviewer, Mode::Workplace];
+    pub const ALL: [Mode; 2] = [Mode::Interviewer, Mode::Workplace];
 
-    /// Next mode in the cycle (hotkey, overlay badge): candidate →
-    /// interviewer → workplace → candidate.
+    /// Next mode in the cycle (hotkey, overlay badge): interviewer →
+    /// workplace → interviewer.
     pub fn next(self) -> Mode {
         match self {
-            Mode::Candidate => Mode::Interviewer,
             Mode::Interviewer => Mode::Workplace,
-            Mode::Workplace => Mode::Candidate,
+            Mode::Workplace => Mode::Interviewer,
         }
     }
 
     /// Display label, e.g. "Workplace".
     pub fn label(self) -> &'static str {
         match self {
-            Mode::Candidate => "Candidate",
             Mode::Interviewer => "Interviewer",
             Mode::Workplace => "Workplace",
         }
@@ -86,7 +86,6 @@ impl SpeakerRole {
     pub fn label(self, mode: Mode) -> &'static str {
         match (self, mode) {
             (SpeakerRole::User, _) => "You",
-            (SpeakerRole::Remote, Mode::Candidate) => "Interviewer",
             (SpeakerRole::Remote, Mode::Interviewer) => "Candidate",
             (SpeakerRole::Remote, Mode::Workplace) => "Others",
             (SpeakerRole::Unknown, _) => "Speaker",
@@ -520,7 +519,7 @@ pub struct AnswerSections {
 }
 
 /// What someone said in response to a detected question (the user's own
-/// answer in candidate mode, the candidate's answer in interviewer mode).
+/// answer in workplace mode, the candidate's answer in interviewer mode).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1174,7 +1173,7 @@ pub enum VoiceCommand {
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]
 pub struct UserProfile {
-    /// Candidate mode: resume / background notes in the user's own words.
+    /// Workplace mode: background / status notes in the user's own words.
     pub background: String,
     /// Role / job description / meeting agenda.
     pub role_context: String,
@@ -1239,13 +1238,17 @@ mod tests {
 
     #[test]
     fn modes_cycle_and_label_speakers() {
-        let mut m = Mode::Candidate;
+        let mut m = Mode::Interviewer;
         let mut seen = Vec::new();
         for _ in 0..Mode::ALL.len() {
             seen.push(m);
             m = m.next();
         }
-        assert_eq!(m, Mode::Candidate);
+        assert_eq!(m, Mode::Interviewer);
+        assert_eq!(
+            serde_json::from_value::<Mode>(serde_json::json!("candidate")).unwrap(),
+            Mode::Workplace
+        );
         assert_eq!(seen, Mode::ALL.to_vec());
         assert_eq!(Mode::Workplace.label(), "Workplace");
         assert_eq!(

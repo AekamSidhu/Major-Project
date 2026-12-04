@@ -83,7 +83,7 @@ describe("overlay reducer: integrity", () => {
     expect(s.integrity?.id).toBe("answer-4");
   });
 
-  it("dismissal hides a revision until the answer is re-checked; candidate mode hides it", () => {
+  it("dismissal hides a revision until the answer is re-checked; workplace mode hides it", () => {
     let s = run([{ type: "INTEGRITY_CHECKED", flag: raisedFlag() }], interviewer);
     expect(visibleIntegrity(s)).not.toBeNull();
     expect(hudLabel(s)).toBe("Answer flagged · worth a follow-up");
@@ -91,7 +91,7 @@ describe("overlay reducer: integrity", () => {
     expect(visibleIntegrity(s)).toBeNull();
     s = run([{ type: "INTEGRITY_CHECKED", flag: raisedFlag({ revision: 2 }) }], s);
     expect(visibleIntegrity(s)?.revision).toBe(2);
-    expect(visibleIntegrity({ ...s, mode: "candidate" })).toBeNull();
+    expect(visibleIntegrity({ ...s, mode: "workplace" })).toBeNull();
     // A new meeting starts clean.
     s = run(
       [

@@ -179,10 +179,10 @@ async fn live_local_pipeline() {
         tokio::runtime::Handle::current(),
     );
 
-    // --- Candidate mode: spoken question → suggested answer ----------------
+    // --- Workplace mode: spoken question → suggested answer ----------------
     let meeting = engine
         .start_meeting(StartMeetingRequest {
-            mode: Mode::Candidate,
+            mode: Mode::Workplace,
             title: Some("Live test".into()),
             microphone: false,
             system_audio: true,

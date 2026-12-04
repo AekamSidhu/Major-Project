@@ -8,9 +8,6 @@ detects questions and turns, understands what was said before (and, if you
 allow it, what is on your screen), and streams a useful suggestion into a small
 always-on-top HUD — so you never have to leave the meeting window.
 
-* **Candidate mode** — for the person answering: suggested answers with key
-  points, examples, clarifying questions, and questions you could ask back —
-  grounded in *your* notes, never invented history.
 * **Interviewer mode** — for the person asking: grounded follow-up questions
   based on what the candidate actually said, with the reason for each, topic
   coverage, duplicate avoidance and a post-interview summary. No scores, no
@@ -298,8 +295,7 @@ logs, dependency auditing in CI. Report vulnerabilities privately — see
 ## Roadmap
 
 **Done (in `main`)**
-* Desktop overlay, audio, transcription, candidate, interviewer and workplace
-  modes.
+* Desktop overlay, audio, transcription, interviewer and workplace modes.
 * Screen context, local OCR, local Whisper, Ollama and embeddings, and hybrid
   retrieval, with cloud providers as opt-in options.
 * The answer-integrity check in the desktop app and in the interview room

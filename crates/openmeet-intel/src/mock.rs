@@ -1492,7 +1492,7 @@ mod tests {
         assert!(s.overview.contains("Backend interview"));
         assert!(s.interviewer.is_some());
 
-        let p = question_detection::build("so how did you scale it", &[], Mode::Candidate);
+        let p = question_detection::build("so how did you scale it", &[], Mode::Workplace);
         let text = collect(
             &MockLlmProvider::new(),
             req(RequestKind::QuestionClassification, p.system, p.user),
@@ -1501,7 +1501,7 @@ mod tests {
         .unwrap();
         assert!(question_detection::parse(&text).unwrap().is_question);
 
-        let p = context_compression::build("", &[], Mode::Candidate);
+        let p = context_compression::build("", &[], Mode::Workplace);
         let text = collect(
             &MockLlmProvider::new(),
             req(RequestKind::Compression, p.system, p.user),

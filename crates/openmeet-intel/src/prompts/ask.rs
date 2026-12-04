@@ -17,11 +17,6 @@ pub const VERSION: u32 = 2;
 
 fn rules(mode: Mode) -> String {
     let people_rule = match mode {
-        Mode::Candidate => {
-            "4. Voice — when the user asks what to say about their own experience, speak as the \
-             user (\"I …\") only for facts grounded in <profile> or the transcript; otherwise use \
-             bracketed placeholders such as [your project] and add the caveat."
-        }
         Mode::Interviewer => {
             "4. Neutrality — you may summarize what the candidate said and point out what is still \
              unclear, but never evaluate the person."
@@ -33,7 +28,7 @@ fn rules(mode: Mode) -> String {
         }
     };
     let neutrality = match mode {
-        Mode::Candidate | Mode::Workplace => String::new(),
+        Mode::Workplace => String::new(),
         Mode::Interviewer => format!("   {NON_EVALUATIVE_RULE}\n"),
     };
     format!(
@@ -135,9 +130,12 @@ mod tests {
         };
         let p = build(&ctx, "Should we hire them?", 1000);
         assert!(p.system.contains("hiring recommendation"));
-        let c = build(&PromptContext::default(), "What should I say?", 1000);
+        let w = PromptContext {
+            mode: Mode::Workplace,
+            ..Default::default()
+        };
+        let c = build(&w, "What should I say?", 1000);
         assert!(!c.system.contains("hiring recommendation"));
-        assert!(c.system.contains("placeholders"));
     }
 
     #[test]

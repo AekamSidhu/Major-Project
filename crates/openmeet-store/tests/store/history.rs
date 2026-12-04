@@ -16,7 +16,7 @@ fn list_meetings_is_newest_first_with_counts() {
     let mut empty = meeting("empty", NOW + HOUR);
     empty.state = MeetingState::Completed;
     empty.ended_at = Some(NOW + 2 * HOUR);
-    empty.mode = Mode::Candidate;
+    empty.mode = Mode::Workplace;
     db.save_meeting(&empty).unwrap();
     db.save_meeting(&meeting("oldest", NOW - DAY)).unwrap();
     for i in 0..3 {
@@ -31,7 +31,7 @@ fn list_meetings_is_newest_first_with_counts() {
             MeetingListItem {
                 id: "empty".into(),
                 title: empty.title.clone(),
-                mode: Mode::Candidate,
+                mode: Mode::Workplace,
                 state: MeetingState::Completed,
                 started_at: NOW + HOUR,
                 ended_at: Some(NOW + 2 * HOUR),

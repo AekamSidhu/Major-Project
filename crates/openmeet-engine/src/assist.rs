@@ -54,8 +54,6 @@ const DUPLICATE_LEXICAL: f32 = 0.6;
 const DUPLICATE_COSINE: f32 = 0.82;
 const MAX_ASK_CHARS: usize = 4000;
 
-const CANDIDATE_QUESTIONS_PROMPT: &str = "Suggest three thoughtful, specific questions I could ask the interviewer next, grounded in what has been discussed so far. Avoid anything already answered.";
-
 // ---------------------------------------------------------------------------
 // Public entry points (called through Engine methods)
 // ---------------------------------------------------------------------------
@@ -491,9 +489,6 @@ pub(crate) fn generate_followups(engine: &Engine) -> Result<Id, CoreError> {
         return Err(CoreError::InvalidState(
             "Follow-up questions are for interviews. Workplace meetings get a follow-up message in the minutes.".into(),
         ));
-    }
-    if engine.mode() == Mode::Candidate {
-        return ask(engine, CANDIDATE_QUESTIONS_PROMPT.to_string());
     }
     let turn = {
         let mut st = engine.inner.state.lock();
@@ -1396,10 +1391,9 @@ pub(crate) fn spawn_semantic_check(
         if let Some(board) = board {
             engine.emit(MeetingEvent::WorkplaceUpdated { board });
         }
-        // Suggestions: candidate mode always; workplace mode only for questions
+        // Suggestions: workplace mode only, for questions
         // put to the user (never for the user's own questions).
         let suggest = match engine.mode() {
-            Mode::Candidate => true,
             Mode::Workplace => {
                 question.requires_response
                     && question.speaker_role != SpeakerRole::User

@@ -1,6 +1,6 @@
-//! Suggested answers for questions the user is asked (candidate mode, and
-//! workplace mode when a colleague asks the user something — worded for a
-//! colleague, never as an interview answer).
+//! Suggested answers for questions the user is asked (workplace mode, when a
+//! colleague asks the user something — worded for a colleague, never as an
+//! interview answer — and manual requests in either mode).
 //!
 //! Output is the line-oriented `[[SECTION]]` format documented in
 //! `docs/INTERNALS.md`, which the overlay renders progressively while it
@@ -38,7 +38,7 @@ pub fn build(
     let question = clean_question(question);
     let workplace_rule = match ctx.mode {
         Mode::Workplace => WORKPLACE_ANSWER_RULE.to_string(),
-        Mode::Candidate | Mode::Interviewer => String::new(),
+        Mode::Interviewer => String::new(),
     };
     let system = assemble(&[
         role_intro(ctx.mode).to_string(),
@@ -87,15 +87,11 @@ pub(crate) fn missing_profile_note(ctx: &PromptContext) -> Option<&'static str> 
     let p = &ctx.profile;
     let empty = p.background.trim().is_empty() && p.role_context.trim().is_empty();
     match ctx.mode {
-        Mode::Candidate if empty => Some(
-            "Note: the user has not provided a profile, so their background, employers, projects \
-             and results are unknown — use placeholders for personal facts and add the caveat.",
-        ),
         Mode::Workplace if empty => Some(
             "Note: the user has not provided notes, so their work status is only known from what \
              they said in this meeting — use placeholders for anything else and add the caveat.",
         ),
-        Mode::Candidate | Mode::Interviewer | Mode::Workplace => None,
+        Mode::Interviewer | Mode::Workplace => None,
     }
 }
 
@@ -157,7 +153,7 @@ mod tests {
 
     fn ctx() -> PromptContext {
         PromptContext {
-            mode: Mode::Candidate,
+            mode: Mode::Workplace,
             recent_transcript: vec![TranscriptLine {
                 speaker: "Interviewer".into(),
                 text: "How would you design a URL shortener?".into(),
@@ -194,7 +190,7 @@ mod tests {
         assert!(p.user.contains("<transcript>"));
         assert!(p.user.contains("<retrieved>"));
         assert!(p.user.contains("Question category: system_design"));
-        assert!(p.user.contains("not provided a profile"));
+        assert!(p.user.contains("not provided notes"));
         assert_eq!(
             extract_question(&p.user).as_deref(),
             Some("How would you design a URL shortener?")
@@ -228,16 +224,6 @@ mod tests {
             assert!(!p.user.contains(word), "{word}");
         }
         assert!(!p.system.contains("live interview or meeting"));
-        // Candidate mode is unchanged by the workplace rule.
-        let cand = build(
-            &ctx(),
-            "Why?",
-            QuestionCategory::General,
-            AnswerStyle::Concise,
-            ResponseLength::Short,
-            3500,
-        );
-        assert!(!cand.system.contains("one colleague answers another"));
     }
 
     #[test]

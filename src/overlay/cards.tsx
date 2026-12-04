@@ -333,7 +333,7 @@ export function PrimaryCard({
             </div>
           )}
           <div className="flex items-center justify-between gap-2">
-            {mode === "candidate" && (p.kind === "candidate_answer" || p.kind === "refinement") ? (
+            {mode === "workplace" && (p.kind === "candidate_answer" || p.kind === "refinement") ? (
               <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Answer style">
                 {STYLES.map((s) => (
                   <ChipButton
@@ -525,17 +525,18 @@ export function ListeningActions({ mode }: { mode: Mode }) {
   const followKey = useHotkey("generate_followups");
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {mode === "candidate" ? (
-        <ActionButton
-          title={withHotkey("Answer the latest question", answerKey)}
-          onClick={() => void generateAnswer(null)}
-        >
-          Answer latest question
-        </ActionButton>
-      ) : mode === "workplace" ? (
-        <ActionButton title="Summarize the last five minutes" onClick={() => void catchUp(5)}>
-          Catch me up
-        </ActionButton>
+      {mode === "workplace" ? (
+        <>
+          <ActionButton title="Summarize the last five minutes" onClick={() => void catchUp(5)}>
+            Catch me up
+          </ActionButton>
+          <ActionButton
+            title={withHotkey("Answer the latest question", answerKey)}
+            onClick={() => void generateAnswer(null)}
+          >
+            Answer latest question
+          </ActionButton>
+        </>
       ) : (
         <ActionButton
           title={withHotkey("Suggest follow-ups for the latest answer", followKey)}

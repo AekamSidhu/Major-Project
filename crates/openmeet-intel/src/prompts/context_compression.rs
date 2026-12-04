@@ -28,9 +28,7 @@ const MAX_TRANSCRIPT_TOKENS: usize = 10_000;
 /// Builds the compression prompt.
 pub fn build(previous_summary: &str, transcript: &[TranscriptLine], mode: Mode) -> PromptParts {
     let (labels, neutrality) = match mode {
-        Mode::Candidate | Mode::Interviewer => {
-            ("You, Interviewer, Candidate, Speaker", NON_EVALUATIVE_RULE)
-        }
+        Mode::Interviewer => ("You, Interviewer, Candidate, Speaker", NON_EVALUATIVE_RULE),
         Mode::Workplace => (
             "You, Others, Speaker",
             "Stay neutral about people: never rate or judge anyone's performance.",
@@ -161,7 +159,7 @@ mod tests {
                 line("Interviewer", "Why Kafka?", 60_000),
                 line("You", "We needed replayable events.", 65_000),
             ],
-            Mode::Candidate,
+            Mode::Workplace,
         );
         assert_eq!(p.id, ID);
         assert!(p.system.contains("never add facts"));

@@ -245,10 +245,10 @@ models are never mixed.
 * Background requests (compression, classification, topic analysis, screen
   analysis, summary) never block the UI slots.
 
-### Candidate and interviewer flows
+### Workplace answer and interviewer flows
 
-* **Candidate**: question detected (remote speaker, requires response,
-  confidence ≥ threshold) → automatic suggested answer in the selected style
+* **Workplace answers**: a colleague puts a question to the user (confidence
+  ≥ threshold) → automatic suggested answer in the selected style
   (Concise, Detailed, Technical, Simple, STAR, Example-driven, Step-by-step);
   controls: Regenerate, Shorter, Longer, More technical, Simplify, Give
   example, Show reasoning (a short user-facing rationale — never hidden

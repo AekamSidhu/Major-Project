@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "mode": "candidate",
+  "mode": "interviewer",
   "ai": {
     "llm": {
       "provider": "ollama",

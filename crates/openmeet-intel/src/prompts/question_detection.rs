@@ -40,11 +40,6 @@ pub struct SemanticClassification {
 
 fn response_rule(mode: Mode) -> &'static str {
     match mode {
-        Mode::Candidate => {
-            "Response expected: the user is being interviewed or is answering questions. \
-             Questions and requests from the \"Interviewer\" (or an unidentified \"Speaker\") \
-             require a response; the user's own questions do not."
-        }
         Mode::Interviewer => {
             "Response expected: the user is the interviewer. Questions the \"Candidate\" (or an \
              unidentified \"Speaker\") asks the user — for example about the role, the team or \
@@ -184,12 +179,12 @@ mod tests {
         let p = build(
             "how would you shard the users table",
             &recent,
-            Mode::Candidate,
+            Mode::Workplace,
         );
         assert_eq!(p.id, ID);
         assert!(p.system.contains("is_question"));
         assert!(p.system.contains("reported speech"));
-        assert!(p.system.contains("\"Interviewer\""));
+        assert!(p.system.contains("\"Others\""));
         assert_eq!(
             extract_block(&p.user, "latest_utterance").as_deref(),
             Some("how would you shard the users table")

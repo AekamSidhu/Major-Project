@@ -22,7 +22,6 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let resume = MenuItemBuilder::with_id("resume", "Resume").build(app)?;
     let show_overlay = MenuItemBuilder::with_id("show_overlay", "Show Overlay").build(app)?;
     let hide_overlay = MenuItemBuilder::with_id("hide_overlay", "Hide Overlay").build(app)?;
-    let candidate = MenuItemBuilder::with_id("mode_candidate", "Candidate Mode").build(app)?;
     let interviewer =
         MenuItemBuilder::with_id("mode_interviewer", "Interviewer Mode").build(app)?;
     let workplace = MenuItemBuilder::with_id("mode_workplace", "Workplace Mode").build(app)?;
@@ -37,7 +36,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .item(&PredefinedMenuItem::separator(app)?)
         .items(&[&show_overlay, &hide_overlay])
         .item(&PredefinedMenuItem::separator(app)?)
-        .items(&[&candidate, &interviewer, &workplace])
+        .items(&[&interviewer, &workplace])
         .item(&PredefinedMenuItem::separator(app)?)
         .items(&[&settings, &end, &stop])
         .item(&PredefinedMenuItem::separator(app)?)
@@ -102,9 +101,8 @@ fn handle_menu(app: &AppHandle, id: &str) {
                 state.overlay.hide();
                 Ok(())
             }
-            "mode_candidate" | "mode_interviewer" | "mode_workplace" => {
+            "mode_interviewer" | "mode_workplace" => {
                 let mode = match id.as_str() {
-                    "mode_candidate" => Mode::Candidate,
                     "mode_interviewer" => Mode::Interviewer,
                     _ => Mode::Workplace,
                 };

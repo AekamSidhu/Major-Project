@@ -106,7 +106,7 @@ export interface OverlayState {
   retired: string[];
   /** Refinement the user just asked for; attached to the matching ANSWER_STARTED. */
   pendingRefinement: { parentId: string; refinement: Refinement } | null;
-  /** Detected question (candidate mode) that has no answer yet. */
+  /** Detected question (workplace mode) that has no answer yet. */
   pendingQuestion: DetectedQuestion | null;
   /** Latest transcript line (partial or final) for the live ticker. */
   ticker: TranscriptSegment | null;
@@ -141,7 +141,7 @@ export const INITIAL_STATE: OverlayState = {
   meetingTitle: null,
   meetingState: "idle",
   pausedReason: null,
-  mode: "candidate",
+  mode: "interviewer",
   style: "concise",
   processingStopped: false,
   stopReason: null,
@@ -437,8 +437,7 @@ export function reduceOverlay(state: OverlayState, ev: OverlayAction): OverlaySt
     case "QUESTION_DETECTED": {
       const q = ev.question;
       if (state.meetingId && q.meetingId !== state.meetingId) return state;
-      const answerable =
-        state.mode === "candidate" || (state.mode === "workplace" && q.speakerRole !== "user");
+      const answerable = state.mode === "workplace" && q.speakerRole !== "user";
       if (!answerable || !q.requiresResponse || !q.isQuestion) return state;
       if (state.primary && state.primary.questionId === q.id) return state;
       return { ...state, pendingQuestion: q };
@@ -877,7 +876,7 @@ export function retryPlan(p: PrimaryRequest): RetryPlan {
 /** Speaker label for the ticker. */
 export function speakerLabel(role: SpeakerRole, mode: Mode): string {
   if (role === "user") return "You";
-  if (role === "remote") return mode === "candidate" ? "Interviewer" : "Candidate";
+  if (role === "remote") return mode === "workplace" ? "Others" : "Candidate";
   return "Speaker";
 }
 

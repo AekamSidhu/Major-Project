@@ -471,7 +471,7 @@ impl TopicTracker {
                 continue;
             }
             // In interviewer mode the candidate's speech defines the topic,
-            // in candidate mode the interviewer's — but both count.
+            // in workplace mode a colleague's — but both count.
             let weight = if segment.speaker_role == SpeakerRole::Unknown {
                 hits
             } else {
@@ -757,7 +757,7 @@ mod tests {
 
     #[test]
     fn analysis_merges_and_never_downgrades() {
-        let mut tr = TopicTracker::new("m", Mode::Candidate, &[]);
+        let mut tr = TopicTracker::new("m", Mode::Workplace, &[]);
         tr.observe(&seg(
             0,
             SpeakerRole::Remote,

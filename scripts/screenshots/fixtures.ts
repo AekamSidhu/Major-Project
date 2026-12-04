@@ -26,7 +26,7 @@ import { quietFlag, raisedFlag } from "@/lib/integrity.fixtures";
 const T0 = Date.now() - 6 * 60_000 - 42_000;
 
 export function settings(
-  mode: "candidate" | "interviewer" | "workplace",
+  mode: "interviewer" | "workplace",
   overlayMaxHeight = 560,
 ): Settings {
   const s = structuredClone(defaults) as unknown as Settings;
@@ -41,7 +41,7 @@ export function settings(
   return s;
 }
 
-function meeting(mode: "candidate" | "interviewer" | "workplace", title: string): Meeting {
+function meeting(mode: "interviewer" | "workplace", title: string): Meeting {
   return {
     id: "demo-meeting",
     title,
@@ -125,8 +125,8 @@ Suggested framing: standard URL-shortener design; the numbers are illustrative a
 export function candidateSnapshot(): EngineSnapshot {
   return {
     ...BASE_SNAPSHOT,
-    meeting: meeting("candidate", "Demo: System design interview"),
-    mode: "candidate",
+    meeting: meeting("workplace", "Demo: System design discussion"),
+    mode: "workplace",
     transcript: [
       seg(
         "remote",

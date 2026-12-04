@@ -8,7 +8,7 @@ import { OverlayApp } from "./OverlayApp";
 import { resetOverlayStore } from "./store";
 
 const SETTINGS = {
-  mode: "candidate",
+  mode: "workplace",
   overlay: {
     opacity: 0.92,
     width: 380,
@@ -40,7 +40,7 @@ function snapshot(patch: Partial<EngineSnapshot> = {}): EngineSnapshot {
     meeting: {
       id: "m1",
       title: "Interview",
-      mode: "candidate",
+      mode: "workplace",
       state: "active",
       startedAt: 1,
       endedAt: null,
@@ -49,7 +49,7 @@ function snapshot(patch: Partial<EngineSnapshot> = {}): EngineSnapshot {
     },
     state: "active",
     pausedReason: null,
-    mode: "candidate",
+    mode: "workplace",
     style: "concise",
     transcript: [],
     questions: [],
@@ -135,7 +135,7 @@ describe("OverlayApp", () => {
     render(<OverlayApp />);
     expect(await screen.findByText(/Start with read replicas/)).toBeTruthy();
     expect(screen.getByText(/How would you scale the database\?/)).toBeTruthy();
-    expect(screen.getByText("Candidate")).toBeTruthy();
+    expect(screen.getByText("Workplace")).toBeTruthy();
   });
 
   it("streams a new answer from live events and ignores a superseded one", async () => {

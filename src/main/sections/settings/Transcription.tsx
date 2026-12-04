@@ -80,7 +80,7 @@ function AssistantBehaviour() {
       description="When suggestions appear and how much context they use."
     >
       <ToggleField
-        label="Suggest answers automatically (candidate mode)"
+        label="Suggest answers automatically (workplace mode)"
         description="Starts a suggestion as soon as a question to you is detected. Off: press the Answer hotkey."
         checked={a.autoAnswer}
         onChange={(v) =>

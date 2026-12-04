@@ -579,9 +579,9 @@ pub fn demo_llm(scenario_id: &str) -> MockLlmProvider;
 Scenarios: `rate-limiter-interviewer` (interviewer mode: "How would you design a
 rate limiter?" → candidate: "I'd probably use Redis…" → follow-ups about
 consistency guarantees, multi-region behaviour, Redis unavailability),
-`url-shortener-candidate` (candidate mode: "How would you design a URL
+`url-shortener-workplace` (workplace mode: "How would you design a URL
 shortener?" → structured answer: requirements, API, short-code generation,
-storage, caching, scaling, failure handling), `architecture-screen` (candidate
+storage, caching, scaling, failure handling), `architecture-screen` (workplace
 mode with a screen showing "API → Queue → Workers → DB" and the question "Why did
 you choose this architecture?" after earlier discussion of asynchronous
 processing). Each script ~6–12 steps with realistic delays (1–4 s).

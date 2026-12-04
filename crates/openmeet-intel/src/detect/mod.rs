@@ -1329,9 +1329,6 @@ pub fn addressed_to_listener(question: &str) -> bool {
 
 fn requires_response(mode: Mode, role: SpeakerRole, question: &str) -> (bool, f32) {
     match (mode, role) {
-        (Mode::Candidate, SpeakerRole::Remote) => (true, 1.0),
-        (Mode::Candidate, SpeakerRole::Unknown) => (true, 0.85),
-        (Mode::Candidate, SpeakerRole::User) => (false, 1.0),
         (Mode::Interviewer, SpeakerRole::User) => (false, 1.0),
         (Mode::Interviewer, SpeakerRole::Remote) => (true, 1.0),
         (Mode::Interviewer, SpeakerRole::Unknown) => (true, 0.85),

@@ -5,7 +5,6 @@ import { modeLabel, nextMode } from "./mode";
 describe("mode labels and cycle", () => {
   it("labels every mode", () => {
     const labels: Record<Mode, string> = {
-      candidate: "Candidate",
       interviewer: "Interviewer",
       workplace: "Workplace",
     };
@@ -14,9 +13,8 @@ describe("mode labels and cycle", () => {
     }
   });
 
-  it("cycles candidate, interviewer, workplace and back", () => {
-    expect(nextMode("candidate")).toBe("interviewer");
+  it("cycles interviewer, workplace and back", () => {
     expect(nextMode("interviewer")).toBe("workplace");
-    expect(nextMode("workplace")).toBe("candidate");
+    expect(nextMode("workplace")).toBe("interviewer");
   });
 });
