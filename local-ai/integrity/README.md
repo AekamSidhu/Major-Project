@@ -193,4 +193,4 @@ question only, sent to Gemini).
 
 `onnxruntime` and `pillow` come with `requirements.txt`. Live gaze needs
 `requirements-integrity.txt` (MediaPipe, mss); the setup scripts install it.
-The face model (3.8 MB) downloads on first use into `.models/`.
+The face model is bundled in `models/` (it is downloaded into `.models/` only if that copy is missing).
