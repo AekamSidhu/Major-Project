@@ -86,7 +86,8 @@ def create_room_app(port: int, scheme: str, whisper_model: str, transcriber=None
                     followup_writer=None, followups: str | None = None, reference_writer=None, embedder=None,
                     embed_model: str = server.DEFAULT_EMBED_MODEL, study_dir: Path | None = None,
                     tunnel_url: str | None = None, cloud_transcription: bool = False,
-                    gaze_model: Path | None = None, gaze_tta: bool = False, ice=None) -> FastAPI:
+                    gaze_model: Path | None = None, gaze_tta: bool = False, ice=None,
+                    peer_grace: float | None = None) -> FastAPI:
     from room.followups import FollowupWriter
     from room.similarity import ReferenceWriter, SimilarityChecker
     from room.study import StudyRecorder
@@ -128,6 +129,7 @@ def create_room_app(port: int, scheme: str, whisper_model: str, transcriber=None
         tunnel_url=tunnel_url,
         cloud_transcription=cloud_transcription,
         ice=ice,
+        **({} if peer_grace is None else {"peer_grace": peer_grace}),
     )
     return app
 
@@ -240,7 +242,9 @@ def main() -> None:
         for ip in lan_addresses():
             print(f"  candidates on this network join through {scheme}://{ip}:{args.port}/join/... (the invite link)")
     try:
-        uvicorn.run(app, host=host, port=args.port, log_level="warning", access_log=False, **ssl)
+        # The pages ping every 8 s; a socket silent for 20 + 30 s is dead (a locked phone, a lost network).
+        uvicorn.run(app, host=host, port=args.port, log_level="warning", access_log=False,
+                    ws_ping_interval=20, ws_ping_timeout=30, **ssl)
     finally:
         if tunnel:
             tunnel.stop()

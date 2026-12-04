@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import time
 import shutil
 import subprocess
 import struct
@@ -99,12 +100,12 @@ def references(mode: str = "local", answer: str = REFERENCE, sent: list | None =
 
 def make(text: str = "I built the cache layer myself", confidence: float = 0.9, reading: bool = True, model=unreachable,  # type: ignore[no-untyped-def]
          mode: str = "local", transcriber=None, refs: ReferenceWriter | None = None, study_dir=None, cloud: bool = False,
-         ice=None):
+         ice=None, grace: float | None = None):
     clock = Clock()
     app = room_server.create_room_app(8443, "https", "base.en", transcriber=transcriber or ScriptedTranscriber(text, confidence),
                                       tracker_factory=lambda: SawtoothTracker(clock, reading), clock=clock,
                                       followup_writer=writer(model, mode), reference_writer=refs or references(mode),
-                                      embedder=BagOfWords(), study_dir=study_dir, cloud_transcription=cloud, ice=ice)
+                                      embedder=BagOfWords(), study_dir=study_dir, cloud_transcription=cloud, ice=ice, peer_grace=grace)
     return app, clock
 
 
@@ -138,7 +139,8 @@ def test_signaling_relays_between_host_and_guest():
             assert guest.receive_json()["type"] == "offer"
             guest.send_json({"type": "answer", "sdp": {"type": "answer", "sdp": "v=0"}})
             assert host.receive_json()["type"] == "answer"
-        assert host.receive_json() == {"type": "peer-left", "role": "guest"}
+            guest.send_json({"type": "bye"})  # the Leave button
+            assert host.receive_json() == {"type": "peer-left", "role": "guest", "reason": "bye"}
 
 
 def test_wrong_keys_and_remote_hosts_are_refused():
@@ -1043,3 +1045,60 @@ def test_consent_terms_mention_the_relay():
         relay_terms("Cloudflare") + " Nothing is recorded;")
     assert consent_terms(groq=True, online=False, study=False, relay="Cloudflare") == (
         GROQ_LINE + " " + relay_terms("Cloudflare") + " Nothing is recorded;")
+
+
+# --- dropped connections: a blip is "away", not "left" ---
+
+def _join(grace: float):
+    app, _ = make(grace=grace)
+    # One client used as a context manager: one event loop for both sockets, as under uvicorn, so the
+    # delayed "peer-left" task outlives the dropped socket. (The guest key works from any address.)
+    local = TestClient(app, client=LOCAL, headers=LOCAL_HEADERS)
+    remote = local
+    room = local.post("/api/rooms").json()
+    guest_url = f"/ws/{room['room']}?role=guest&k={room['invites'][0].split('k=')[1]}&name=Asha"
+    return local, remote, room, guest_url
+
+
+def test_a_dropped_candidate_is_away_then_left_after_the_grace_period():
+    local, remote, room, guest_url = _join(grace=0.3)
+    with local, local.websocket_connect(f"/ws/{room['room']}?role=host&k={room['host_key']}") as host:
+        host.receive_json()
+        with remote.websocket_connect(guest_url + "&s=page1") as guest:
+            guest.receive_json()
+            assert host.receive_json()["type"] == "peer-joined"
+        assert host.receive_json() == {"type": "peer-away", "role": "guest", "grace": 0.3}
+        assert host.receive_json() == {"type": "peer-left", "role": "guest", "reason": "timeout"}
+
+
+def test_a_candidate_back_within_the_grace_period_resumes_without_leaving():
+    local, remote, room, guest_url = _join(grace=0.5)
+    with local, local.websocket_connect(f"/ws/{room['room']}?role=host&k={room['host_key']}") as host:
+        host.receive_json()
+        with remote.websocket_connect(guest_url + "&s=page1") as guest:
+            guest.receive_json()
+            host.receive_json()
+        assert host.receive_json()["type"] == "peer-away"
+        with remote.websocket_connect(guest_url + "&s=page1") as guest:  # the same page reconnects
+            assert guest.receive_json()["peer_present"] is True
+            assert host.receive_json() == {"type": "peer-joined", "role": "guest", "name": "Asha", "resumed": True}
+            time.sleep(0.8)  # past the grace period: no "peer-left" was queued
+            guest.send_json({"type": "ping"})
+            assert guest.receive_json() == {"type": "pong"}  # keepalive answered, not relayed
+            guest.send_json({"type": "answer", "sdp": {"type": "answer", "sdp": "v=0"}})
+            assert host.receive_json()["type"] == "answer"  # the next message for the host is real signaling
+            guest.send_json({"type": "bye"})
+            assert host.receive_json()["reason"] == "bye"
+
+
+def test_a_reloaded_candidate_page_is_a_new_call_not_a_resume():
+    local, remote, room, guest_url = _join(grace=5)
+    with local, local.websocket_connect(f"/ws/{room['room']}?role=host&k={room['host_key']}") as host:
+        host.receive_json()
+        with remote.websocket_connect(guest_url + "&s=page1") as guest:
+            guest.receive_json()
+            host.receive_json()
+        assert host.receive_json()["type"] == "peer-away"
+        with remote.websocket_connect(guest_url + "&s=page2") as guest:
+            guest.receive_json()
+            assert host.receive_json() == {"type": "peer-joined", "role": "guest", "name": "Asha"}

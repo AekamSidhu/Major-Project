@@ -78,13 +78,82 @@ function fakeMedia() {
   return stream;
 }
 
-// One WebSocket to the room; messages are JSON objects with a "type".
-export function connect(room, role, key, name, onMessage, extra = {}) {
+// The signaling connection to the room; messages are JSON objects with a "type". It heals itself: a
+// dropped socket (a locked phone, a tunnel or mobile-network blip) reconnects with backoff, a link that
+// went silent is noticed by the missing "pong" and replaced, and coming back to the tab or online
+// retries at once. The same page keeps one session id, so the server can tell a reconnect from a reload.
+// `onStatus(state, code)`: "open", "reconnecting", or "closed" (invalid link 4403, opened elsewhere 4000, left).
+export function connect(room, role, key, name, onMessage, extra = {}, onStatus = () => {}) {
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  const q = new URLSearchParams({ role, k: key, name: name || "", ...extra });
-  const ws = new WebSocket(`${proto}://${location.host}/ws/${room}?${q}`);
-  ws.onmessage = (e) => onMessage(JSON.parse(e.data));
-  return { send: (m) => ws.readyState === 1 && ws.send(JSON.stringify(m)), ws };
+  const session = Math.random().toString(36).slice(2, 12);
+  const q = new URLSearchParams({ role, k: key, name: name || "", s: session, ...extra });
+  const url = `${proto}://${location.host}/ws/${room}?${q}`;
+  let attempt = 0, lastPong = 0, retry = null;
+  const signal = {
+    ws: null,
+    closed: false,
+    send: (m) => !!(signal.ws && signal.ws.readyState === 1 && (signal.ws.send(JSON.stringify(m)), true)),
+    /** Leave for good: the other side is told at once instead of waiting out the grace period. */
+    close: () => {
+      if (signal.closed) return;
+      signal.send({ type: "bye" });
+      signal.closed = true;
+      clearTimeout(retry);
+      clearInterval(keepalive);
+      if (signal.ws) setTimeout(() => signal.ws && signal.ws.close(1000), 200);
+      onStatus("closed", 1000);
+    },
+  };
+  function lost(ws, code) {
+    if (signal.ws !== ws || signal.closed) return;
+    signal.ws = null;
+    try { ws.close(); } catch { /* already closing */ }
+    if (code === 4403 || code === 4000) { signal.closed = true; clearInterval(keepalive); onStatus("closed", code); return; }
+    onStatus("reconnecting", code);
+    clearTimeout(retry);
+    retry = setTimeout(open, Math.min(5000, 500 * 2 ** attempt++));
+  }
+  function open() {
+    if (signal.closed) return;
+    clearTimeout(retry);
+    const ws = new WebSocket(url);
+    signal.ws = ws;
+    ws.onopen = () => { attempt = 0; lastPong = Date.now(); onStatus("open"); };
+    ws.onmessage = (e) => {
+      if (signal.ws !== ws) return;
+      const m = JSON.parse(e.data);
+      if (m.type === "pong") { lastPong = Date.now(); return; }
+      onMessage(m);
+    };
+    ws.onclose = (e) => lost(ws, e.code);
+  }
+  const keepalive = setInterval(() => {
+    const ws = signal.ws;
+    if (!ws || ws.readyState !== 1) return;
+    if (Date.now() - lastPong > 25000) { lost(ws, "silent"); return; } // a dead link the browser has not noticed yet
+    signal.send({ type: "ping" });
+  }, 8000);
+  const now = () => { if (!signal.closed && (!signal.ws || signal.ws.readyState > 1)) { attempt = 0; open(); } };
+  addEventListener("online", now);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") now(); });
+  open();
+  return signal;
+}
+
+/** True while the call itself (the media) is up. */
+export const live = (pc) => !!pc && pc.connectionState === "connected";
+
+/**
+ * Restart ICE on an existing call: new routes (including the relay) without a new call, so the other
+ * side's video comes back in place. An offer still waiting for its answer is rolled back first.
+ */
+export async function restartCall(pc, signal) {
+  if (!pc || pc.signalingState === "closed") return false;
+  if (pc.signalingState === "have-local-offer") await pc.setLocalDescription({ type: "rollback" });
+  if (pc.signalingState !== "stable") return false;
+  pc.restartIce();
+  await pc.setLocalDescription(await pc.createOffer({ iceRestart: true }));
+  return signal.send({ type: "offer", sdp: pc.localDescription, restart: true });
 }
 
 // A peer connection carrying `local` tracks; `onTrack(stream)` gets the other side's media.

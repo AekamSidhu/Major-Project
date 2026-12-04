@@ -19,6 +19,14 @@
   .stage-col { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
   .stage { position: relative; flex: 1; min-height: 320px; border-radius: 14px; overflow: hidden; background: var(--stage); }
   #remote { width: 100%; height: 100%; object-fit: contain; display: block; }
+  #frozen { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; filter: grayscale(.3) brightness(.65); }
+  .away { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column;
+    align-items: center; gap: 12px; max-width: 80%; padding: 16px 22px; border-radius: 12px; background: rgb(16 20 19 / .72);
+    color: #fff; font-size: 14px; font-weight: 550; text-align: center; }
+  #frozen[hidden], .away[hidden] { display: none; }
+  .spinner { width: 30px; height: 30px; border-radius: 50%; border: 3px solid rgb(255 255 255 / .25); border-top-color: #fff;
+    animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
   #self { position: absolute; right: 16px; bottom: 16px; width: 22%; min-width: 150px; aspect-ratio: 16/9; object-fit: cover;
     border-radius: 10px; border: 1px solid rgb(255 255 255 / 0.16); background: #222826; box-shadow: 0 12px 30px -12px rgb(0 0 0 / .7); }
   .chip { position: absolute; display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 6px;
@@ -97,6 +105,8 @@
   <section class="stage-col">
     <div class="stage">
       <video id="remote" autoplay playsinline></video>
+      <canvas id="frozen" hidden></canvas>
+      <div class="away" id="away" hidden><div class="spinner"></div><span id="awayText">Reconnecting…</span></div>
       <div class="waiting fade" id="waiting">
         <div class="card">
           <h2>Waiting for the candidate</h2>
@@ -158,7 +168,7 @@
   </aside>
 </main>
 <script type="module">
-import { getMedia, connect, makePeer, handleSignal, toggleTrack, showSelf, questionAsked, questionText, referencesWhenAsked, useIce, route } from "/room.js";
+import { getMedia, connect, makePeer, handleSignal, toggleTrack, showSelf, questionAsked, questionText, referencesWhenAsked, useIce, route, live, restartCall } from "/room.js";
 const $ = (id) => document.getElementById(id);
 const pct = (p) => (p == null ? "–" : Math.round(p * 100) + "%");
 const LABEL = { low: "low", possible: "possible", high: "high", too_short: "too short", not_enough_gaze: "no gaze", no_gaze: "no gaze",
@@ -207,30 +217,90 @@ catch (e) {  // still useful receive-only: the candidate's video, gaze and trans
 }
 showSelf($("self"), local);
 $("btnMic").innerHTML = ICON.mic; $("btnCam").innerHTML = ICON.cam;
-let pc = null, remoteStream = null, candidateName = "", connectedAt = null, relay = false;
-const STATES = { connected: "connected", connecting: "connecting…", disconnected: "reconnecting…", failed: "could not connect" };
+let pc = null, remoteStream = null, candidateName = "", connectedAt = null, relay = false, away = false, restartTimer = null;
+const who = () => esc(candidateName || "candidate");
 const signal = connect(room.room, "host", room.host_key, "", async (m) => {
-  if (m.type === "hello") { useIce(m.ice); relay = !!m.relay; }
-  if (m.type === "peer-joined" || (m.type === "hello" && m.peer_present)) {
+  if (m.type === "hello") {
+    useIce(m.ice); relay = !!m.relay;
+    if (m.peer_present) { if (!pc) await call(); else if (!live(pc)) await restartCall(pc, signal).catch(() => {}); }
+  } else if (m.type === "peer-joined") {
     candidateName = m.name || "";
-    setPill("pillPeer", esc(candidateName || "candidate") + " " + STATES.connecting, "");
-    if (pc) pc.close();
-    const peer = pc = makePeer(local, signal, onRemote, (s) => {
-      const ok = s === "connected", who = esc(candidateName || "candidate");
-      // Without a relay, "could not connect" usually means the two networks block a direct route.
-      const hint = s === "failed" && !relay ? " (no TURN relay set up)" : "";
-      setPill("pillPeer", who + " " + (STATES[s] || s) + hint, ok ? "on" : s === "failed" ? "bad" : "");
-      $("waiting").classList.toggle("out", ok || s === "disconnected");
-      if (ok && !connectedAt) connectedAt = Date.now();
-      if (ok) route(peer).then((r) => { if (r && pc === peer && peer.connectionState === "connected") setPill("pillPeer", `${who} connected · ${r}`, "on"); });
-    });
-    await pc.setLocalDescription(await pc.createOffer());
-    signal.send({ type: "offer", sdp: pc.localDescription });
+    if (m.resumed && pc) {  // the same page came back: keep the call, renegotiate it only if the media dropped too
+      if (live(pc)) showConnected(pc); else { showAway("reconnecting…"); await restartCall(pc, signal).catch(() => {}); }
+    } else await call();  // a new page (first join or a reload): a new call
+  } else if (m.type === "peer-away") {
+    // Only the signaling dropped. The video may still be flowing; if it stopped, the frame stays frozen.
+    if (live(pc)) setPill("pillPeer", who() + " connected · signal reconnecting…", "on"); else showAway("reconnecting…");
   } else if (m.type === "peer-left") {
-    setPill("pillPeer", "candidate left", ""); $("waiting").classList.remove("out"); $("nameplate").hidden = true;
-    if (pc) { pc.close(); pc = null; } $("remote").srcObject = null; remoteStream = null; await closeAnswer();
-  } else if (pc) await handleSignal(pc, signal, m);
+    if (m.reason === "timeout" && live(pc)) return;  // their signaling is still away, but the call is up: keep it
+    await candidateLeft();
+  } else if (pc) {
+    try { await handleSignal(pc, signal, m); } catch (e) { console.warn("signal", m.type, e); }
+  }
 });
+async function call() {
+  clearTimeout(restartTimer); restartTimer = null;
+  setPill("pillPeer", who() + " connecting…", "");
+  if (pc) pc.close();
+  const peer = pc = makePeer(local, signal, onRemote, (s) => onCallState(peer, s));
+  await peer.setLocalDescription(await peer.createOffer());
+  signal.send({ type: "offer", sdp: peer.localDescription });
+}
+function onCallState(peer, s) {
+  if (peer !== pc) return;
+  if (s === "connected") return showConnected(peer);
+  if (s === "connecting" && !away) return setPill("pillPeer", who() + " connecting…", "");
+  if (s === "disconnected" || s === "failed") {
+    if (!connectedAt && s === "failed") {  // never connected: most often two networks with no route and no relay
+      setPill("pillPeer", who() + " could not connect" + (relay ? ", retrying…" : " (no TURN relay set up)"), "bad");
+    } else showAway("reconnecting…");
+    // Restart ICE (new routes, the relay included) until the call is back: at once on "failed", after 2 s
+    // on "disconnected" (which often recovers by itself), then every 8 s.
+    if (!restartTimer) restartTimer = setTimeout(async function retry() {
+      restartTimer = null;
+      if (!pc || pc !== peer || live(peer)) return;
+      await restartCall(peer, signal).catch(() => {});
+      restartTimer = setTimeout(retry, 8000);
+    }, s === "failed" ? 0 : 2000);
+  }
+}
+function showConnected(peer) {
+  clearTimeout(restartTimer); restartTimer = null;
+  hideAway();
+  $("waiting").classList.add("out");
+  if (!connectedAt) connectedAt = Date.now();
+  setPill("pillPeer", who() + " connected", "on");
+  route(peer).then((r) => { if (r && pc === peer && live(peer)) setPill("pillPeer", `${who()} connected · ${r}`, "on"); });
+}
+// While the candidate's connection is down: their last frame, dimmed, under a spinner (not an empty room).
+function showAway(text) {
+  setPill("pillPeer", who() + " " + text, "");
+  if (away) return;
+  away = true;
+  if (frameSaved) $("frozen").hidden = false;
+  $("awayText").textContent = (candidateName || "The candidate") + "'s connection dropped. Reconnecting…";
+  $("away").hidden = false;
+}
+// The last good frame, saved every second while the call is up: by the time a drop is noticed, the video
+// element may already be blank (an ended track), so the frame has to be taken beforehand.
+let frameSaved = false;
+setInterval(() => {
+  const v = $("remote"), c = $("frozen");
+  if (away || !live(pc) || !v.videoWidth || v.readyState < 2) return;
+  if (c.width !== v.videoWidth || c.height !== v.videoHeight) { c.width = v.videoWidth; c.height = v.videoHeight; }
+  c.getContext("2d").drawImage(v, 0, 0);
+  frameSaved = true;
+}, 1000);
+function hideAway() {
+  away = false;
+  $("away").hidden = true; $("frozen").hidden = true;
+}
+async function candidateLeft() {
+  clearTimeout(restartTimer); restartTimer = null;
+  hideAway(); frameSaved = false;
+  setPill("pillPeer", "candidate left", ""); $("waiting").classList.remove("out"); $("nameplate").hidden = true;
+  if (pc) { pc.close(); pc = null; } $("remote").srcObject = null; remoteStream = null; await closeAnswer();
+}
 function onRemote(stream) {
   if (remoteStream === stream) return;
   remoteStream = stream; $("remote").classList.add("waiting-frame"); $("remote").onloadeddata = () => $("remote").classList.remove("waiting-frame");
@@ -251,7 +321,7 @@ setInterval(() => {
 const grab = document.createElement("canvas"); let gazeInFlight = 0;
 setInterval(async () => {
   const v = $("remote");
-  if (gazeInFlight >= 2 || !remoteStream || !v.videoWidth) return;
+  if (gazeInFlight >= 2 || !remoteStream || !v.videoWidth || away) return;  // a frozen frame says nothing about the eyes
   gazeInFlight++;
   const s = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight));
   grab.width = Math.round(v.videoWidth * s); grab.height = Math.round(v.videoHeight * s);
