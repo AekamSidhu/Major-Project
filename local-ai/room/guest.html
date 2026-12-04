@@ -84,7 +84,7 @@
   </div>
 </main>
 <script type="module">
-import { getMedia, connect, makePeer, handleSignal, toggleTrack, showSelf } from "/room.js";
+import { getMedia, connect, makePeer, handleSignal, toggleTrack, showSelf, useIce, live } from "/room.js";
 const $ = (id) => document.getElementById(id);
 const ICON = {
   mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg>',
@@ -161,31 +161,40 @@ $("btnJoin").onclick = async () => {
   if (document.startViewTransition) document.startViewTransition(enter); else enter();
   $("btnMic").innerHTML = ICON.mic; $("btnCam").innerHTML = ICON.cam; $("btnLeave").innerHTML = ICON.leave;
   // Study mode only: the separate, optional study consent goes to the server, which enforces it.
-  signal = connect(room, "guest", key, $("name").value.trim(), onSignal, $("study") && $("study").checked ? { study_consent: "1" } : {});
-  signal.ws.onclose = (e) => { if (e.code === 4403) setStatus("This invite link is not valid. Ask the interviewer for a new one.", "danger"); };
+  signal = connect(room, "guest", key, $("name").value.trim(), onSignal, $("study") && $("study").checked ? { study_consent: "1" } : {},
+    (s, code) => {
+      if (s === "closed" && code === 4403) setStatus("This invite link is not valid. Ask the interviewer for a new one.", "danger");
+      else if (s === "closed" && code === 4000) setStatus("This interview was opened in another tab.", "danger");
+      else if (s === "reconnecting" && !live(pc)) setStatus("Connection lost, reconnecting…");
+      else if (s === "open" && live(pc)) setStatus("Connected to the interviewer", "ok");
+    });
 };
 function setStatus(text, tone) {
   $("status").innerHTML = `<span class="dot${tone === "ok" ? "" : " live"}" style="color:var(--${tone || "warn"})"></span>`;
   $("status").append(text);
 }
 async function onSignal(m) {
-  if (m.type === "offer") {
+  if (m.type === "hello") useIce(m.ice);
+  // A restart offer renegotiates the current call (the video comes back in place); any other offer is a new call.
+  if (m.type === "offer" && !(m.restart && pc && pc.signalingState !== "closed")) {
     if (pc) pc.close();
-    pc = makePeer(local, signal, (stream) => ($("remote").srcObject = stream), (s) => {
+    pc = makePeer(local, signal, (stream) => { if ($("remote").srcObject !== stream) $("remote").srcObject = stream; }, (s) => {
       if (s === "connected") setStatus("Connected to the interviewer", "ok");
       else if (s === "connecting") setStatus("Connecting…");
-      else if (s === "disconnected") setStatus("Connection lost, retrying…");
-      else if (s === "failed") setStatus("Could not connect", "danger");
+      else if (s === "disconnected" || s === "failed") setStatus("Connection lost, reconnecting…");  // the interviewer's side restarts it
     });
   }
-  if (m.type === "peer-left") { setStatus("The interviewer left. Waiting…"); if (pc) { pc.close(); pc = null; } $("remote").srcObject = null; }
-  if (m.type === "hello" && m.peer_present) setStatus("Connecting…");
+  if (m.type === "peer-away" && !live(pc)) setStatus("The interviewer's connection dropped. Waiting…");
+  if (m.type === "peer-left" && !(m.reason === "timeout" && live(pc))) {
+    setStatus("The interviewer left. Waiting…"); if (pc) { pc.close(); pc = null; } $("remote").srcObject = null;
+  }
+  if (m.type === "hello" && m.peer_present) setStatus(live(pc) ? "Connected to the interviewer" : "Connecting…", live(pc) ? "ok" : undefined);
   if (pc) await handleSignal(pc, signal, m);
 }
 $("btnMic").onclick = () => { const on = toggleTrack(local, "audio"); $("btnMic").innerHTML = on ? ICON.mic : ICON.micOff; $("btnMic").classList.toggle("off", !on); };
 $("btnCam").onclick = () => { const on = toggleTrack(local, "video"); $("btnCam").innerHTML = on ? ICON.cam : ICON.camOff; $("btnCam").classList.toggle("off", !on); };
 $("btnLeave").onclick = () => {
-  if (pc) pc.close(); signal.ws.close(); local.getTracks().forEach((t) => t.stop());
+  signal.close(); if (pc) pc.close(); local.getTracks().forEach((t) => t.stop());  // "bye": the interviewer sees the leave at once
   $("ended").classList.remove("out"); $("statusPill").textContent = "Left";
   document.querySelectorAll(".dock .round").forEach((b) => (b.disabled = true));
 };

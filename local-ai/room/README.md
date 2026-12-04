@@ -35,6 +35,8 @@ repository; never commit it):
 ```
 OPENMEET_GEMINI_API_KEY=your-key       # --followups online (Google Gemini)
 OPENMEET_GROQ_API_KEY=your-key         # --transcription groq (Groq cloud Whisper)
+OPENMEET_TURN_CLOUDFLARE_KEY_ID=id     # video relay for calls across networks (see "Across networks")
+OPENMEET_TURN_CLOUDFLARE_TOKEN=secret
 ```
 
 ## Run it
@@ -99,9 +101,25 @@ runs; a `cloudflared` already on the PATH is used instead), starts a Cloudflare
 quick tunnel and lists its invite link first on the host page.
 **Anyone with the link can reach this room's join page.** The host page, the
 interviewer API and the report answer only to this computer, and requests that
-arrive through the tunnel are refused. Video still goes browser to browser; a
-TURN server is only needed if both sides are behind strict corporate firewalls.
-The tunnel needs https (do not combine `--tunnel` with `--no-https`).
+arrive through the tunnel are refused. The tunnel needs https (do not combine
+`--tunnel` with `--no-https`).
+
+**Video relay (TURN).** The tunnel carries the pages and signaling; the video
+still goes browser to browser. When either side is on mobile data, a phone
+hotspot or a strict firewall, there is usually no direct route, and the host
+page shows "*name* could not connect" although the candidate joined. A TURN
+relay fixes that. Create a free Cloudflare TURN key (dashboard: *Realtime → TURN
+Server → Create*; the first 1,000 GB a month are free) and put its id and
+secret in `~/.openmeet/room.env` as `OPENMEET_TURN_CLOUDFLARE_KEY_ID` and
+`OPENMEET_TURN_CLOUDFLARE_TOKEN`. Any other TURN server works too:
+`OPENMEET_TURN_URLS` (comma-separated), `OPENMEET_TURN_USERNAME`,
+`OPENMEET_TURN_CREDENTIAL`. The server prints the relay at startup, hands each
+browser short-lived credentials (6 hours; never the key) after its room key checks out,
+and the join page tells the candidate the call may pass through the relay. The
+relay is used only when a direct route fails, and the media stays end-to-end
+encrypted, so the relay cannot see or hear it. Once connected, the host pill
+says `connected · direct` or `connected · relayed`; add `?relay=1` to both
+URLs to force the relay when testing it.
 
 ### What to try
 

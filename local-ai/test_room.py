@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import time
 import shutil
 import subprocess
 import struct
@@ -98,12 +99,13 @@ def references(mode: str = "local", answer: str = REFERENCE, sent: list | None =
 
 
 def make(text: str = "I built the cache layer myself", confidence: float = 0.9, reading: bool = True, model=unreachable,  # type: ignore[no-untyped-def]
-         mode: str = "local", transcriber=None, refs: ReferenceWriter | None = None, study_dir=None, cloud: bool = False):
+         mode: str = "local", transcriber=None, refs: ReferenceWriter | None = None, study_dir=None, cloud: bool = False,
+         ice=None, grace: float | None = None):
     clock = Clock()
     app = room_server.create_room_app(8443, "https", "base.en", transcriber=transcriber or ScriptedTranscriber(text, confidence),
                                       tracker_factory=lambda: SawtoothTracker(clock, reading), clock=clock,
                                       followup_writer=writer(model, mode), reference_writer=refs or references(mode),
-                                      embedder=BagOfWords(), study_dir=study_dir, cloud_transcription=cloud)
+                                      embedder=BagOfWords(), study_dir=study_dir, cloud_transcription=cloud, ice=ice, peer_grace=grace)
     return app, clock
 
 
@@ -128,7 +130,8 @@ def test_signaling_relays_between_host_and_guest():
     room = local.post("/api/rooms").json()
     guest_key = room["invites"][0].split("k=")[1]
     with local.websocket_connect(f"/ws/{room['room']}?role=host&k={room['host_key']}") as host:
-        assert host.receive_json() == {"type": "hello", "role": "host", "peer_present": False}
+        assert host.receive_json() == {"type": "hello", "role": "host", "peer_present": False,
+                                       "ice": [{"urls": ["stun:stun.l.google.com:19302"]}], "relay": False}
         with remote.websocket_connect(f"/ws/{room['room']}?role=guest&k={guest_key}&name=Asha") as guest:
             assert guest.receive_json()["peer_present"] is True
             assert host.receive_json() == {"type": "peer-joined", "role": "guest", "name": "Asha"}
@@ -136,7 +139,8 @@ def test_signaling_relays_between_host_and_guest():
             assert guest.receive_json()["type"] == "offer"
             guest.send_json({"type": "answer", "sdp": {"type": "answer", "sdp": "v=0"}})
             assert host.receive_json()["type"] == "answer"
-        assert host.receive_json() == {"type": "peer-left", "role": "guest"}
+            guest.send_json({"type": "bye"})  # the Leave button
+            assert host.receive_json() == {"type": "peer-left", "role": "guest", "reason": "bye"}
 
 
 def test_wrong_keys_and_remote_hosts_are_refused():
@@ -939,3 +943,162 @@ def test_references_are_sent_once_the_question_is_back_during_the_answer(tmp_pat
         "atCloseAfterLate": "Why Postgres? Is that so? And why not MySQL?", "closedFirst": 0}
     host = HOST_HTML.read_text(encoding="utf-8")
     assert "referencesWhenAsked" in host and "/api/rooms/${room.room}/references" in host
+
+
+# --- TURN relay for the video call (room/ice.py): the Cloudflare call is mocked, no network and no key ---
+
+CF_SERVERS = [{"urls": ["stun:stun.cloudflare.com:3478"]},
+              {"urls": ["turn:turn.cloudflare.com:3478?transport=udp", "turns:turn.cloudflare.com:443?transport=tcp"],
+               "username": "short-lived-user", "credential": "short-lived-pass"}]
+CF_SETTINGS = {"OPENMEET_TURN_CLOUDFLARE_KEY_ID": "key-id", "OPENMEET_TURN_CLOUDFLARE_TOKEN": "secret-key-token"}
+
+
+class FakeCloudflare:
+    def __init__(self, fail: bool = False) -> None:
+        self.calls: list[tuple[str, str, dict]] = []
+        self.fail = fail
+
+    def __call__(self, url: str, token: str, body: dict) -> dict:
+        self.calls.append((url, token, body))
+        if self.fail:
+            raise ConnectionError("network down")
+        return {"iceServers": CF_SERVERS}
+
+
+def test_no_turn_settings_means_stun_only():
+    from room.ice import STUN, IceServers
+
+    ice = IceServers({})
+    assert ice.provider is None and ice.relay_name is None
+    assert ice.servers() == STUN
+
+
+def test_cloudflare_turn_credentials_are_generated_cached_and_refreshed():
+    from room.ice import REFRESH_AFTER, TTL, IceServers
+
+    now = [1000.0]
+    cf = FakeCloudflare()
+    ice = IceServers(CF_SETTINGS, post=cf, clock=lambda: now[0])
+    assert ice.relay_name == "Cloudflare"
+    assert ice.servers() == CF_SERVERS
+    url, token, body = cf.calls[0]
+    assert url == "https://rtc.live.cloudflare.com/v1/turn/keys/key-id/credentials/generate-ice-servers"
+    assert token == "secret-key-token" and body == {"ttl": TTL}
+    now[0] += 60
+    ice.servers()
+    assert len(cf.calls) == 1  # cached
+    now[0] += REFRESH_AFTER
+    ice.servers()
+    assert len(cf.calls) == 2  # refreshed well before the credentials expire
+
+
+def test_cloudflare_failure_falls_back_to_stun_and_retries_later():
+    from room.ice import RETRY_AFTER, STUN, IceServers
+
+    now = [1000.0]
+    cf = FakeCloudflare(fail=True)
+    ice = IceServers(CF_SETTINGS, post=cf, clock=lambda: now[0])
+    assert ice.servers() == STUN and "network down" in ice.error
+    ice.servers()
+    assert len(cf.calls) == 1  # no hammering while it is down
+    cf.fail = False
+    now[0] += RETRY_AFTER
+    assert ice.servers() == CF_SERVERS and ice.error == ""
+
+
+def test_static_turn_server_from_settings():
+    from room.ice import STUN, IceServers, has_turn
+
+    ice = IceServers({"OPENMEET_TURN_URLS": "turn:relay.example.org:3478, turns:relay.example.org:443?transport=tcp",
+                      "OPENMEET_TURN_USERNAME": "u", "OPENMEET_TURN_CREDENTIAL": "p"})
+    assert ice.relay_name == "relay.example.org"
+    servers = ice.servers()
+    assert servers[:1] == STUN and has_turn(servers)
+    assert servers[1] == {"urls": ["turn:relay.example.org:3478", "turns:relay.example.org:443?transport=tcp"],
+                          "username": "u", "credential": "p"}
+
+
+def test_both_browsers_get_turn_in_hello_and_the_join_page_names_the_relay():
+    from room import relay_terms
+    from room.ice import IceServers
+
+    app, _ = make(ice=IceServers(CF_SETTINGS, post=FakeCloudflare()))
+    local, remote = TestClient(app, client=LOCAL, headers=LOCAL_HEADERS), TestClient(app, client=REMOTE)
+    room = local.post("/api/rooms").json()
+    guest_key = room["invites"][0].split("k=")[1]
+    page = remote.get(f"/join/{room['room']}").text
+    assert relay_terms("Cloudflare") in page and "secret-key-token" not in page
+    with local.websocket_connect(f"/ws/{room['room']}?role=host&k={room['host_key']}") as host:
+        hello = host.receive_json()
+        assert hello["relay"] is True and hello["ice"] == CF_SERVERS
+        with remote.websocket_connect(f"/ws/{room['room']}?role=guest&k={guest_key}") as guest:
+            hello = guest.receive_json()
+            assert hello["relay"] is True and hello["ice"] == CF_SERVERS
+            assert "secret-key-token" not in json.dumps(hello)  # only short-lived credentials leave the server
+    assert local.get("/api/status").json()["relay"] == "Cloudflare"
+
+
+def test_consent_terms_mention_the_relay():
+    from room import consent_terms, relay_terms
+
+    assert consent_terms(groq=False, online=False, study=False, relay="Cloudflare") == (
+        relay_terms("Cloudflare") + " Nothing is recorded;")
+    assert consent_terms(groq=True, online=False, study=False, relay="Cloudflare") == (
+        GROQ_LINE + " " + relay_terms("Cloudflare") + " Nothing is recorded;")
+
+
+# --- dropped connections: a blip is "away", not "left" ---
+
+def _join(grace: float):
+    app, _ = make(grace=grace)
+    # One client used as a context manager: one event loop for both sockets, as under uvicorn, so the
+    # delayed "peer-left" task outlives the dropped socket. (The guest key works from any address.)
+    local = TestClient(app, client=LOCAL, headers=LOCAL_HEADERS)
+    remote = local
+    room = local.post("/api/rooms").json()
+    guest_url = f"/ws/{room['room']}?role=guest&k={room['invites'][0].split('k=')[1]}&name=Asha"
+    return local, remote, room, guest_url
+
+
+def test_a_dropped_candidate_is_away_then_left_after_the_grace_period():
+    local, remote, room, guest_url = _join(grace=0.3)
+    with local, local.websocket_connect(f"/ws/{room['room']}?role=host&k={room['host_key']}") as host:
+        host.receive_json()
+        with remote.websocket_connect(guest_url + "&s=page1") as guest:
+            guest.receive_json()
+            assert host.receive_json()["type"] == "peer-joined"
+        assert host.receive_json() == {"type": "peer-away", "role": "guest", "grace": 0.3}
+        assert host.receive_json() == {"type": "peer-left", "role": "guest", "reason": "timeout"}
+
+
+def test_a_candidate_back_within_the_grace_period_resumes_without_leaving():
+    local, remote, room, guest_url = _join(grace=0.5)
+    with local, local.websocket_connect(f"/ws/{room['room']}?role=host&k={room['host_key']}") as host:
+        host.receive_json()
+        with remote.websocket_connect(guest_url + "&s=page1") as guest:
+            guest.receive_json()
+            host.receive_json()
+        assert host.receive_json()["type"] == "peer-away"
+        with remote.websocket_connect(guest_url + "&s=page1") as guest:  # the same page reconnects
+            assert guest.receive_json()["peer_present"] is True
+            assert host.receive_json() == {"type": "peer-joined", "role": "guest", "name": "Asha", "resumed": True}
+            time.sleep(0.8)  # past the grace period: no "peer-left" was queued
+            guest.send_json({"type": "ping"})
+            assert guest.receive_json() == {"type": "pong"}  # keepalive answered, not relayed
+            guest.send_json({"type": "answer", "sdp": {"type": "answer", "sdp": "v=0"}})
+            assert host.receive_json()["type"] == "answer"  # the next message for the host is real signaling
+            guest.send_json({"type": "bye"})
+            assert host.receive_json()["reason"] == "bye"
+
+
+def test_a_reloaded_candidate_page_is_a_new_call_not_a_resume():
+    local, remote, room, guest_url = _join(grace=5)
+    with local, local.websocket_connect(f"/ws/{room['room']}?role=host&k={room['host_key']}") as host:
+        host.receive_json()
+        with remote.websocket_connect(guest_url + "&s=page1") as guest:
+            guest.receive_json()
+            host.receive_json()
+        assert host.receive_json()["type"] == "peer-away"
+        with remote.websocket_connect(guest_url + "&s=page2") as guest:
+            guest.receive_json()
+            assert host.receive_json() == {"type": "peer-joined", "role": "guest", "name": "Asha"}

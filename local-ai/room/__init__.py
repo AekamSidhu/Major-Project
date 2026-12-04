@@ -65,21 +65,33 @@ HERE = Path(__file__).resolve().parent
 MAX_SEGMENT_BYTES = 8 * 1024 * 1024
 SPEAKERS = ("interviewer", "candidate")
 MIN_CONFIDENCE = 0.45
+# A dropped signaling socket is not a departure: phones lock, tunnels and mobile networks blip. The
+# other side hears "peer-away" at once and "peer-left" only if nobody is back within this many seconds.
+# Pressing Leave sends "bye", which ends it at once.
+PEER_GRACE_SECONDS = 20.0
 OFFLINE_TERMS = "Nothing goes to an online service and nothing is recorded;"
 STUDY_TERMS_OFFLINE = "Nothing goes to an online service, and nothing is recorded unless you join the study below;"
 GROQ_TERMS = "Your speech (audio) is sent to Groq, an online service, to be transcribed."
 
 
-def consent_terms(*, groq: bool, online: bool, study: bool) -> str:
+def relay_terms(relay: str) -> str:
+    return (f"If your network blocks a direct connection, the call's audio and video pass through a relay ({relay}) "
+            "in encrypted form, which the relay cannot see or hear.")
+
+
+def consent_terms(*, groq: bool, online: bool, study: bool, relay: str | None = None) -> str:
     """The sentence on the join page that says what leaves the interviewer's computer.
 
     `groq`: the candidate's audio goes to Groq for transcription; `online`: the text of the
-    questions and answers goes to Google Gemini for follow-ups. Without either, the offline
-    sentence; without groq, the sentences used before cloud transcription existed."""
-    if not groq and not online:
+    questions and answers goes to Google Gemini for follow-ups; `relay`: who runs the TURN relay the
+    call may pass through (room/ice.py). Without any of them, the offline sentence; without groq,
+    the sentences used before cloud transcription existed."""
+    if not groq and not online and not relay:
         return STUDY_TERMS_OFFLINE if study else OFFLINE_TERMS
     record = "Nothing is recorded unless you join the study below." if study else "Nothing is recorded."
     sentences = [GROQ_TERMS] if groq else []
+    if relay:
+        sentences.append(relay_terms(relay))
     sentences.append(record)
     if online:
         sentences.append("To suggest follow-up questions and to write the comparison answers, the "
@@ -200,6 +212,8 @@ class Room:
     study_consent: bool = False  # the candidate ticked the study consent (study mode only)
     study_session: str = ""  # anonymous id of the saved session
     participant: str = ""  # the study's participant id, set by the interviewer
+    away: dict[str, Any] = field(default_factory=dict)  # asyncio.Task (Any: FastAPI inspects this class)  # role -> pending "peer-left" after a drop
+    sessions: dict[str, str] = field(default_factory=dict)  # role -> page session id, to tell a reconnect from a reload
 
     def speaker_baseline(self) -> DeliveryBaseline:
         return self.delivery.setdefault(self.candidate_name, DeliveryBaseline())
@@ -232,12 +246,16 @@ class LabelRequest(BaseModel):
 def add_room_routes(app: FastAPI, transcriber: Any, monitor: Any, echo_factory: Any, reading_factory: Any,
                     port: int, scheme: str, whisper_model: str, followup_writer: Any = None,
                     similarity: Any = None, study: Any = None,
-                    tunnel_url: str | None = None, cloud_transcription: bool = False) -> dict[str, Room]:
+                    tunnel_url: str | None = None, cloud_transcription: bool = False,
+                    ice: Any = None, peer_grace: float = PEER_GRACE_SECONDS) -> dict[str, Room]:
     """`similarity`: a room.similarity.SimilarityChecker (None: echo similarity unavailable);
     `study`: a room.study.StudyRecorder in study mode; `cloud_transcription`: the candidate's
-    audio goes to a cloud service (Groq), which the join page states."""
+    audio goes to a cloud service (Groq), which the join page states; `ice`: a room.ice.IceServers
+    (None: STUN only, no relay)."""
     from .followups import FollowupWriter
+    from .ice import IceServers, has_turn
 
+    ice = ice or IceServers({})
     rooms: dict[str, Room] = {}
     infer_lock = threading.Lock()
     followup_lock = threading.Lock()
@@ -286,7 +304,8 @@ def add_room_routes(app: FastAPI, transcriber: Any, monitor: Any, echo_factory: 
     def join_page(room_id: str) -> str:
         html = page("guest.html")
         # The candidate agrees to what actually happens: audio to Groq, text to Gemini.
-        terms = consent_terms(groq=cloud_transcription, online=writer.online, study=study is not None)
+        terms = consent_terms(groq=cloud_transcription, online=writer.online, study=study is not None,
+                              relay=ice.relay_name)
         html = html.replace(OFFLINE_TERMS, terms)
         if study is not None:
             html = html.replace(STUDY_SLOT, study.consent_html())
@@ -310,7 +329,7 @@ def add_room_routes(app: FastAPI, transcriber: Any, monitor: Any, echo_factory: 
                 "followup_model": writer.model_name, "followup_model_ok": writer.model_ok,
                 "followup_error": writer.last_error,
                 "reference_model": similarity.writer.model_name if similarity and similarity.writer.available else None,
-                "tunnel_url": tunnel_url,
+                "tunnel_url": tunnel_url, "relay": ice.relay_name, "relay_error": ice.error,
                 "study": {"enabled": True, "conditions": list(study.conditions)} if study else {"enabled": False}}
 
     @app.post("/api/rooms/{room_id}/transcribe", dependencies=[Depends(host_only)])
@@ -488,8 +507,18 @@ def add_room_routes(app: FastAPI, transcriber: Any, monitor: Any, echo_factory: 
     def report_markdown(room_id: str) -> PlainTextResponse:
         return PlainTextResponse(markdown(report(room_id)), media_type="text/markdown; charset=utf-8")
 
+    async def announce_left(room: Room, role: str, other: str) -> None:
+        """After a drop: "peer-left" only if `role` has not come back within the grace period."""
+        await asyncio.sleep(peer_grace)
+        if room.away.get(role) is asyncio.current_task():
+            del room.away[role]
+        if role not in room.sockets and other in room.sockets:
+            LOG.info("ws gone: room=%s role=%s did not come back within %.0fs", room.id, role, peer_grace)
+            await _send(room.sockets[other], {"type": "peer-left", "role": role, "reason": "timeout"})
+
     @app.websocket("/ws/{room_id}")
-    async def signaling(ws: WebSocket, room_id: str, role: str, k: str, name: str = "", study_consent: str = "") -> None:
+    async def signaling(ws: WebSocket, room_id: str, role: str, k: str, name: str = "", study_consent: str = "",
+                        s: str = "") -> None:
         room = rooms.get(room_id)
         client = ws.client.host if ws.client else None
         LOG.info("ws connect: room=%s role=%s client=%s room_exists=%s", room_id, role, client, room is not None)
@@ -510,6 +539,14 @@ def add_room_routes(app: FastAPI, transcriber: Any, monitor: Any, echo_factory: 
                 await old.close(code=4000)
             except Exception:
                 pass
+        # Back within the grace period: no "peer-left". "resumed" (the same page, so its call can be
+        # renegotiated) is told apart from a reload (a new page, which needs a new call).
+        pending = room.away.pop(role, None)
+        if pending is not None:
+            pending.cancel()
+        session = s[:40]
+        resumed = bool(session) and room.sessions.get(role) == session
+        room.sessions[role] = session
         room.sockets[role] = ws
         if role == "guest":
             room.candidate_name = name[:60]
@@ -519,25 +556,56 @@ def add_room_routes(app: FastAPI, transcriber: Any, monitor: Any, echo_factory: 
             if room.study_consent:
                 study.save_session(room)
         other = "guest" if role == "host" else "host"
-        await ws.send_text(json.dumps({"type": "hello", "role": role, "peer_present": other in room.sockets}))
+        # Each browser gets the ICE servers (with short-lived TURN credentials) only after its key checked out.
+        servers = await asyncio.get_running_loop().run_in_executor(None, ice.servers)
+        await ws.send_text(json.dumps({"type": "hello", "role": role, "peer_present": other in room.sockets,
+                                       "ice": servers, "relay": has_turn(servers)}))
         if other in room.sockets:
-            await _send(room.sockets[other], {"type": "peer-joined", "role": role, "name": room.candidate_name})
+            joined = {"type": "peer-joined", "role": role, "name": room.candidate_name}
+            await _send(room.sockets[other], {**joined, "resumed": True} if resumed else joined)
+        opened, code, bye = time.monotonic(), None, False
         try:
             while True:
                 message = await ws.receive_text()
                 if len(message) > 64_000:
                     continue
+                try:
+                    data = json.loads(message)
+                except ValueError:
+                    continue
+                kind = data.get("type") if isinstance(data, dict) else None
+                if kind == "ping":  # keepalive: holds the tunnel and NAT open, and lets the page spot a dead link
+                    await _send(ws, {"type": "pong"})
+                    continue
+                if kind == "bye":  # the Leave button: gone for good, no grace period
+                    bye = True
+                    break
                 peer = room.sockets.get(other)
                 if peer is not None:
-                    await _send(peer, json.loads(message))
-        except WebSocketDisconnect:
-            pass
+                    await _send(peer, data)
+        except WebSocketDisconnect as error:
+            code = error.code
+        except Exception as error:  # a connection reset mid-receive
+            code = type(error).__name__
         finally:
+            LOG.info("ws closed: room=%s role=%s code=%s after %.0fs%s", room_id, role, "bye" if bye else code,
+                     time.monotonic() - opened, "" if room.sockets.get(role) is ws else " (replaced)")
             if room.sockets.get(role) is ws:
                 del room.sockets[role]
                 peer = room.sockets.get(other)
-                if peer is not None:
-                    await _send(peer, {"type": "peer-left", "role": role})
+                if bye:
+                    room.sessions.pop(role, None)
+                    if peer is not None:
+                        await _send(peer, {"type": "peer-left", "role": role, "reason": "bye"})
+                else:
+                    if peer is not None:
+                        await _send(peer, {"type": "peer-away", "role": role, "grace": peer_grace})
+                    room.away[role] = asyncio.create_task(announce_left(room, role, other))
+            if bye:
+                try:
+                    await ws.close()
+                except Exception:
+                    pass
 
     return rooms
 
