@@ -43,32 +43,25 @@
   .others code { display: block; margin-top: 4px; word-break: break-all; }
   .dock { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 10px; }
   .dock .sep { width: 1px; height: 28px; background: var(--border-strong); margin: 0 4px; }
-  .panel { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: auto; padding-right: 2px; }
+  .panel { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: hidden; }
+  @media (max-width: 1000px) { .panel { overflow: visible; } }
+  .panel .card { flex: none; } .panel .card.grow { flex: 1 1 auto; min-height: 160px; display: flex; flex-direction: column; }
+  .panel .card.grow .card-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #asknext { max-height: 34vh; overflow: auto; }
+  .sig + .sig { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .sig .row { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px; }
+  .sig .name { font-size: 13px; font-weight: 600; } .sig .name .note { font-weight: 450; margin-left: 6px; }
+  .sig .val { display: flex; align-items: baseline; gap: 8px; }
+  .sig b { font-size: 22px; font-stretch: 82%; font-weight: 620; font-variant-numeric: tabular-nums; min-width: 3ch; text-align: right; }
+  .sig .meter div { transition: width .45s var(--ease), background-color .45s; }
+  .sig .recalc { font-size: 11.5px; color: var(--muted); animation: pulse 1.2s ease-in-out infinite; }
+  .fu .q .caret { display: inline-block; width: 7px; height: 1em; margin-left: 2px; vertical-align: -2px; background: var(--accent); animation: pulse 1s steps(2) infinite; }
+  .fu.draft { cursor: default; } .fu.draft:hover { background: none; }
   .gauge { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 10px; }
-  #answers { display: flex; flex-direction: column; gap: 10px; }
-  .answer { border-top: 1px solid var(--border); padding: 12px 0 2px; animation: rise .18s var(--ease) both; }
-  .answer:first-child { border-top: 0; padding-top: 0; }
-  .answer .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
-  .answer .head b { font-size: 13px; font-weight: 600; }
-  .answer .q { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .answer .a { font-size: 13px; color: var(--fg-soft); margin: 4px 0 10px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-  .scores { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .flagline { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; font-size: 13px; font-weight: 600; }
-  .flagline.low, .flagline.unavailable { color: var(--muted); font-weight: 550; }
-  .flagline.possible { color: var(--possible); } .flagline.high { color: var(--high); }
-  .flagline .why { font-weight: 450; color: var(--muted); }
-  .uncal { font-size: 11px; font-weight: 550; color: var(--muted); margin-left: 4px; }
-  .evidence { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
-  .evidence summary { cursor: pointer; }
-  .evidence ul { margin: 6px 0 0; padding-left: 16px; } .evidence li { margin: 3px 0; }
-  .study-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
-  .study-row input, .study-row select { flex: 1; min-width: 0; }
-  .answer select.label { margin-top: 8px; font-size: 12px; }
-  .score .row { display: flex; align-items: baseline; justify-content: space-between; margin: 2px 0 6px; }
-  .score b { font-size: 20px; font-stretch: 82%; font-weight: 620; font-variant-numeric: tabular-nums; }
   .panel .card { animation: rise .38s var(--ease) both; } .panel .card:nth-child(2) { animation-delay: .05s; }
   .panel .card:nth-child(3) { animation-delay: .1s; } .panel .card:nth-child(4) { animation-delay: .15s; }
-  #transcript { scroll-behavior: smooth; display: flex; flex-direction: column; gap: 14px; max-height: 360px; overflow: auto; }
+  #transcript { scroll-behavior: smooth; display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; overflow: auto; }
+  @media (max-width: 1000px) { #transcript { max-height: 360px; } }
   .line { display: flex; gap: 10px; animation: rise .18s var(--ease) both; }
   .avatar { width: 28px; height: 28px; border-radius: 999px; flex: none; display: inline-flex; align-items: center; justify-content: center;
     font-size: 11.5px; font-weight: 650; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--fg-soft); }
@@ -82,7 +75,6 @@
   .fu .q { font-size: 14px; font-weight: 550; line-height: 1.4; color: var(--fg); }
   .fu .why { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
   .fu .copied { font-size: 12px; color: var(--accent); margin-left: 6px; font-weight: 550; }
-  .source { margin: 10px 0 0; }
   .writing { display: flex; align-items: center; gap: 8px; }
   .writing .dot { color: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .3; } }
@@ -126,21 +118,27 @@
       <button class="btn" id="btnFollowups" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l1.8 4.7 4.7 1.8-4.7 1.8L12 16.5l-1.8-4.7L5.5 10l4.7-1.8zM18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>Suggest follow-ups</button>
       <button class="btn" id="btnReport"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10.5M7.5 10l4.5 4.5 4.5-4.5M5 19.5h14"/></svg>Report</button>
     </div>
-    <p class="note" style="text-align:center;margin:-6px 0 0">Use headphones so the candidate's voice doesn't reach your microphone.</p>
   </section>
   <aside class="panel">
     <div class="card">
-      <div class="card-head"><h2>Ask next</h2><span class="note" id="askFor"></span></div>
+      <div class="card-head"><h2>Ask next</h2></div>
       <div class="card-body">
-        <div id="asknext"><p class="note empty">Follow-up questions for each answer appear here. Click one to copy it.</p></div>
-        <p class="note source" id="fuSource" hidden></p>
+        <div id="asknext"><p class="note empty">Follow-up questions appear here after each answer. Click one to copy it.</p></div>
       </div>
     </div>
     <div class="card">
-      <div class="card-head"><h2>Reading, last 10 seconds</h2><span class="level muted" id="liveL"></span></div>
+      <div class="card-head"><h2>Signals</h2><span class="note">a reason to ask, never a verdict</span></div>
       <div class="card-body">
-        <div class="gauge"><span class="big" id="liveP">–</span><span class="note">eyes moving like reading</span></div>
-        <div class="meter"><div id="liveBar"></div></div>
+        <div class="sig" id="sigText">
+          <div class="row"><span class="name">AI-written text<span class="note">latest words</span></span>
+            <span class="val"><span class="recalc" hidden>recalculating…</span><span class="level muted"></span><b>–</b></span></div>
+          <div class="meter"><div></div></div>
+        </div>
+        <div class="sig" id="sigRead">
+          <div class="row"><span class="name">Reading<span class="note">eye movement, last 10 s</span></span>
+            <span class="val"><span class="recalc" hidden>recalculating…</span><span class="level muted"></span><b>–</b></span></div>
+          <div class="meter"><div></div></div>
+        </div>
       </div>
     </div>
     <div class="card" id="studyCard" hidden>
@@ -153,27 +151,17 @@
         <div class="study-row"><span class="note">Next answer's condition</span><select id="condition"></select></div>
       </div>
     </div>
-    <div class="card">
-      <div class="card-head"><h2>Answers</h2><span class="note" id="answerCount"></span></div>
-      <div class="card-body">
-        <div id="answers"><p class="note empty">Each answer is checked when the candidate stops and you speak again.</p></div>
-        <p class="note" style="margin:12px 0 0">Each answer gets one signal, never a verdict: at most "worth a follow-up". Ask, don't conclude.
-          Signals marked uncalibrated have no labelled data behind their thresholds, and none is calibrated on real interviews yet.</p>
-      </div>
-    </div>
-    <div class="card">
+    <div class="card grow">
       <div class="card-head"><h2>Live transcript</h2></div>
       <div class="card-body"><div id="transcript"><p class="note empty">Speech from each side appears here a few seconds after it is said.</p></div></div>
     </div>
   </aside>
 </main>
 <script type="module">
-import { getMedia, connect, makePeer, handleSignal, toggleTrack, showSelf, questionAsked, questionText, referencesWhenAsked, useIce, route, live, restartCall } from "/room.js";
+import { getMedia, connect, makePeer, handleSignal, toggleTrack, showSelf, questionAsked, questionText, useIce, route, live, restartCall } from "/room.js";
 const $ = (id) => document.getElementById(id);
-const pct = (p) => (p == null ? "–" : Math.round(p * 100) + "%");
-const LABEL = { low: "low", possible: "possible", high: "high", too_short: "too short", not_enough_gaze: "no gaze", no_gaze: "no gaze",
-  baseline: "baseline", unavailable: "unavailable", pending: "waiting…" };
-const SIGNAL = { ai_text: "AI-written", echo_similarity: "Similar to AI answer", delivery: "Delivery", reading: "Reading" };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const MIN_SHOWN_WORDS = 4;  // shorter lines ("thank you", "bye") are still transcribed and used, just not shown
 const ICON = {
   mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg>',
   micOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 9.5V6.5a3 3 0 0 0-5.6-1.5M9 9v2.5a3 3 0 0 0 4.7 2.5M5.5 11.5a6.5 6.5 0 0 0 10.6 5M18.5 11.5c0 .9-.2 1.8-.5 2.6M12 18v2.5M4 4l16 16"/></svg>',
@@ -333,18 +321,65 @@ setInterval(async () => {
   catch (e) { if (e.name !== "AbortError") setPill("pillGaze", "gaze unavailable", "bad"); }
   finally { clearTimeout(timeout); gazeInFlight--; }
 }, 100);
+// ---- live signals, steadied for the screen ----
+// The models' scores and thresholds are unchanged; only the number drawn is steadied. A new value must hold for
+// about 3 s (the median of the last six half-second samples) before the display follows it, so one-frame spikes
+// and dips never show. Rises ease in. A large drop from a high score first shows "recalculating…" for a moment,
+// then comes down gradually instead of jumping.
+class Steady {
+  constructor() { this.hist = []; this.shown = null; this.recalcUntil = 0; this.falling = false; }
+  push(raw, now) {
+    this.hist = [...this.hist, raw].slice(-6);
+    const valid = this.hist.filter((v) => v != null).sort((a, b) => a - b);
+    if (valid.length < Math.min(3, this.hist.length)) return { value: this.shown, recalculating: false, stale: true };
+    const target = valid[Math.floor(valid.length / 2)];
+    if (this.shown == null) this.shown = target;
+    const gap = target - this.shown;
+    if (gap < -0.3 && this.shown >= 0.45 && !this.falling && !this.recalcUntil) this.recalcUntil = now + 1200;
+    if (this.recalcUntil && now < this.recalcUntil) return { value: this.shown, recalculating: true };
+    if (this.recalcUntil) { this.recalcUntil = 0; this.falling = true; }
+    if (gap > -0.05) this.falling = false;
+    if (Math.abs(gap) >= 0.02) this.shown += gap > 0 ? gap * 0.35 : Math.max(gap * 0.3, -0.04);
+    return { value: this.shown, recalculating: false };
+  }
+}
+const levelOf = (v, t) => (v == null || !t ? null : v >= t.high ? "high" : v >= t.possible ? "possible" : "low");
+const LEVEL_TEXT = { low: "low", possible: "possible", high: "high" };
+function drawSignal(id, state, thresholds, idle) {
+  const el = $(id), level = levelOf(state.value, thresholds);
+  el.querySelector("b").textContent = state.value == null ? "–" : Math.round(state.value * 100) + "%";
+  el.querySelector(".recalc").hidden = !state.recalculating;
+  const lv = el.querySelector(".level");
+  lv.textContent = state.recalculating ? "" : level ? LEVEL_TEXT[level] : idle;
+  lv.className = "level " + (level && !state.recalculating ? level : "muted");
+  const bar = el.querySelector(".meter div");
+  bar.style.width = state.value == null ? "0" : Math.round(state.value * 100) + "%";
+  bar.style.background = `var(--${level === "possible" || level === "high" ? level : "low"})`;
+}
+const readSteady = new Steady(), textSteady = new Steady();
+let readRaw = null, readThresholds = null, gazeOn = false, textRaw = null, textThresholds = null;
 setInterval(async () => {
   try {
     const s = await (await fetch("/v1/integrity/status")).json();
     const live = s.live_reading, g = s.gaze;
-    if (g.frames_per_second > 0) setPill("pillGaze", `face found ${Math.round(g.face_found_fraction * 100)}%`, g.face_found_fraction > 0.5 ? "on" : "");
-    $("liveP").textContent = pct(live && live.reading_probability);
-    $("liveL").textContent = live ? LABEL[live.level] : g.frames_per_second > 0 ? "not enough gaze yet" : "";
-    $("liveL").className = "level " + (live ? live.level : "muted");
-    $("liveBar").style.width = live ? Math.round(live.reading_probability * 100) + "%" : "0";
-    $("liveBar").style.background = `var(--${live && live.level !== "low" ? live.level : "low"})`;
-  } catch {}
-}, 1000);
+    gazeOn = g.frames_per_second > 0;
+    if (gazeOn) setPill("pillGaze", `face found ${Math.round(g.face_found_fraction * 100)}%`, g.face_found_fraction > 0.5 ? "on" : "");
+    readRaw = live && live.reading_probability != null ? live.reading_probability : null;
+    readThresholds = s.reading_thresholds || readThresholds;
+  } catch { readRaw = null; }
+  const now = Date.now();
+  drawSignal("sigRead", readSteady.push(readRaw, now), readThresholds, gazeOn ? "watching…" : "no video yet");
+  drawSignal("sigText", textSteady.push(textRaw, now), textThresholds, "listening…");
+}, 500);
+// The candidate's latest words, scored as they come in (the server keeps every line, short ones too).
+let textJob = null;
+function refreshText() {
+  if (textJob) return;
+  textJob = fetch(`/api/rooms/${room.room}/live_text`).then((r) => r.json()).then((t) => {
+    textRaw = t.level === "too_short" || t.ai_probability == null ? null : t.ai_probability;
+    if (t.thresholds) textThresholds = t.thresholds;
+  }).catch(() => {}).finally(() => { textJob = null; });
+}
 
 // ---- speech of each side, cut at pauses, transcribed on this computer ----
 const audio = new AudioContext({ sampleRate: 16000 });
@@ -388,14 +423,11 @@ function wav(chunks) {
 // The interviewer's segments since the last answer closed: {start, text, job}. A segment is often
 // still being transcribed when the candidate starts, so the question is read once its transcripts are back
 // (to start the reference answers) and again at close (the question the answer is checked against).
-let answer = null, heard = [], firstLine = true, answerCount = 0;
+let answer = null, heard = [], firstLine = true;
 function onSpeechStart(speaker, t) {
   if (speaker === "candidate" && !answer) {
-    const a = answer = { start: t, end: t, texts: [], pending: [] };
+    answer = { start: t, end: t, texts: [], pending: [] };
     $("btnEndAnswer").disabled = false;
-    // The question is fixed now: start its reference answers as soon as its transcripts are back.
-    referencesWhenAsked(questionAsked(heard, t), () => answer === a,
-      (question) => post(`/api/rooms/${room.room}/references`, { question })).catch((e) => console.warn(e));
   }
   if (speaker === "interviewer" && answer && t > answer.end + 0.5) closeAnswer();
 }
@@ -409,6 +441,7 @@ function emitSegment(speaker, start, end, chunks) {
       setPill("pillAsr", "transcribing", "on");
       if (!seg.text) return;
       addLine(seg);
+      if (speaker === "candidate") refreshText();
       if (target) target.texts.push(seg.text); else if (heardRec) heardRec.text = seg.text;
     })
     .catch((e) => setPill("pillAsr", "transcription unavailable", "bad"));
@@ -416,6 +449,7 @@ function emitSegment(speaker, start, end, chunks) {
   if (target) target.pending.push(job);
 }
 function addLine(seg) {
+  if (seg.text.trim().split(/\s+/).length < MIN_SHOWN_WORDS) return;
   if (firstLine) { $("transcript").innerHTML = ""; firstLine = false; }
   const me = seg.speaker === "interviewer", name = me ? "You" : candidateName || "Candidate";
   const div = document.createElement("div"); div.className = "line " + seg.speaker;
@@ -434,56 +468,10 @@ async function closeAnswer() {
   const question = questionText(asked);
   const body = { start: a.start, end, text: a.texts.join(" "), question };
   if (study) body.condition = $("condition").value;
-  try { renderAnswer(await post(`/api/rooms/${room.room}/answers`, body)); }
+  try { suggest((await post(`/api/rooms/${room.room}/answers`, body)).index); }
   catch (e) { console.warn(e); }
 }
 $("btnEndAnswer").onclick = closeAnswer;
-
-// One card per answer: the combined signal (never a verdict), the four signals and their evidence.
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-function signalValue(r, name) {  // [shown value, meter fraction]
-  if (name === "ai_text") return r.echo ? [pct(r.echo.ai_probability), r.echo.ai_probability] : ["–", null];
-  if (name === "reading") return r.reading && r.reading.reading_probability != null ? [pct(r.reading.reading_probability), r.reading.reading_probability] : ["–", null];
-  if (name === "echo_similarity") { const s = r.similarity && r.similarity.similarity; return s == null ? ["–", null] : [s.toFixed(2), Math.max(0, s)]; }
-  const i = r.delivery && r.delivery.score.index;
-  return i == null ? ["–", null] : [(i >= 0 ? "+" : "") + i.toFixed(1), Math.min(1, Math.max(0, i / 4))];
-}
-function cardHtml(r) {
-  const f = r.flag || { level: "unavailable", label: "Not enough to go on", elevated: [], signals: [] };
-  const why = f.elevated.length ? `<span class="why">${f.elevated.map((n) => SIGNAL[n]).join(", ")}</span>` : "";
-  const scores = f.signals.map((s) => {
-    const [value, frac] = signalValue(r, s.name), level = s.pending ? "pending" : s.level, scored = ["low", "possible", "high"].includes(level);
-    return `<div class="score"><div class="note">${SIGNAL[s.name]}${scored && !s.calibrated ? '<span class="uncal">uncalibrated</span>' : ""}</div>
-      <div class="row"><b>${value}</b><span class="level ${scored ? level : "muted"}">${LABEL[level] || level}</span></div>
-      <div class="meter"><div style="width:${frac == null ? 0 : Math.round(frac * 100)}%;background:var(--${["possible", "high"].includes(level) ? level : "low"})"></div></div></div>`;
-  }).join("");
-  const evidence = f.signals.map((s) => `<li><b>${SIGNAL[s.name]}</b>: ${esc(s.evidence)}</li>`).join("");
-  return `<div class="head"><b>Answer ${r.index}</b><span class="note nums">${Math.round(r.end - r.start)} s</span></div>
-    <div class="flagline ${f.level}">${esc(f.label)}${why}</div><div class="q"></div><div class="a"></div>
-    <div class="scores">${scores}</div><details class="evidence"><summary>Why</summary><ul>${evidence}</ul></details>` +
-    (study ? `<select class="label">${conditionOptions(r.condition)}</select>` : "");
-}
-function fillCard(div, r) {
-  const open = div.querySelector("details") && div.querySelector("details").open;
-  div.innerHTML = cardHtml(r);
-  div.querySelector(".q").textContent = r.question ? "Q: " + r.question : "";
-  div.querySelector(".a").textContent = r.text || "(no transcript)";
-  if (open) div.querySelector("details").open = true;
-  const select = div.querySelector("select.label");
-  if (select) select.onchange = () => post(`/api/rooms/${room.room}/answers/${r.index}/label`, { condition: select.value })
-    .then((x) => { r.condition = x.condition; }).catch((e) => alert("Could not save the label: " + e.message));
-}
-function renderAnswer(r) {
-  if (!answerCount) $("answers").innerHTML = "";
-  answerCount += 1; $("answerCount").textContent = answerCount + (answerCount === 1 ? " answer" : " answers");
-  const div = document.createElement("div"); div.className = "answer";
-  fillCard(div, r);
-  $("answers").prepend(div);
-  suggest(r.index);
-  // Echo similarity arrives when the model's reference answers are written.
-  if (r.similarity && r.similarity.level === "pending")
-    post(`/api/rooms/${room.room}/answers/${r.index}/similarity`).then((u) => fillCard(div, u)).catch((e) => console.warn(e));
-}
 
 // ---- study mode: participant id, condition labels, the candidate's consent ----
 function conditionOptions(selected) {
@@ -502,40 +490,58 @@ if (study) {
   setInterval(refreshStudy, 3000); refreshStudy();
 }
 
-// ---- follow-up questions for the latest answer ----
+// ---- follow-up questions for the latest answer, shown while the model writes them ----
 let fuJob = 0;
+function fuRow() {
+  const b = document.createElement("button");
+  b.className = "fu draft"; b.type = "button";
+  b.innerHTML = '<span class="mark"></span><span><div class="q"></div><div class="why"></div></span>';
+  return b;
+}
+function fuFinal(b, f) {
+  b.className = "fu" + (f.priority === "high" ? " high" : ""); b.title = "Copy question";
+  b.querySelector(".q").textContent = f.question; b.querySelector(".why").textContent = f.reason || "";
+  b.onclick = async () => {
+    await navigator.clipboard.writeText(f.question).catch(() => {});
+    if (!b.querySelector(".copied")) b.querySelector(".q").insertAdjacentHTML("beforeend", '<span class="copied">Copied</span>');
+  };
+}
 async function suggest(index) {
-  const job = ++fuJob;
+  const job = ++fuJob, list = $("asknext"), rows = new Map();
   $("btnFollowups").disabled = true;
-  $("askFor").textContent = index ? "for answer " + index : "";
-  $("asknext").innerHTML = '<p class="note writing"><span class="dot"></span>Writing follow-ups…</p>';
-  $("fuSource").hidden = true;
+  list.innerHTML = '<p class="note writing"><span class="dot"></span>Writing follow-ups…</p>';
+  let started = false;
+  const row = (i) => {
+    if (!started) { list.innerHTML = ""; started = true; }
+    if (!rows.has(i)) { const b = fuRow(); list.append(b); rows.set(i, b); }
+    return rows.get(i);
+  };
+  const handle = (ev) => {
+    if (ev.type === "partial") row(ev.index).querySelector(".q").innerHTML = esc(ev.question) + '<span class="caret"></span>';
+    else if (ev.type === "item") fuFinal(row(ev.index), ev);
+    else if (ev.type === "drop") { const b = rows.get(ev.index); if (b) b.remove(); rows.delete(ev.index); }
+    else if (ev.type === "reset") { list.innerHTML = ""; rows.clear(); started = true; }
+    else if (ev.type === "done" && !ev.items.length) list.innerHTML = '<p class="note empty">No follow-ups for this answer.</p>';
+  };
   try {
-    const r = await post(`/api/rooms/${room.room}/followups`, index ? { answer: index } : {});
-    if (job !== fuJob) return;
-    $("askFor").textContent = "for answer " + r.answer;
-    $("asknext").innerHTML = "";
-    for (const f of r.items) {
-      const b = document.createElement("button");
-      b.className = "fu" + (f.priority === "high" ? " high" : ""); b.title = "Copy question";
-      b.innerHTML = '<span class="mark"></span><span><div class="q"></div><div class="why"></div></span>';
-      b.querySelector(".q").textContent = f.question; b.querySelector(".why").textContent = f.reason || "";
-      b.onclick = async () => {
-        await navigator.clipboard.writeText(f.question).catch(() => {});
-        if (!b.querySelector(".copied")) b.querySelector(".q").insertAdjacentHTML("beforeend", '<span class="copied">Copied</span>');
-      };
-      $("asknext").append(b);
+    const r = await fetch(`/api/rooms/${room.room}/followups/stream`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(index ? { answer: index } : {}) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (job !== fuJob) { reader.cancel(); return; }
+      buf += value;
+      let n;
+      while ((n = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, n); buf = buf.slice(n + 1);
+        if (line.trim()) handle(JSON.parse(line));
+      }
     }
-    $("fuSource").hidden = false;
-    const dropped = r.dropped && r.dropped.length ? ` The guardrails held back ${r.dropped.length} (${[...new Set(r.dropped)].join(", ")}).` : "";
-    $("fuSource").textContent = r.source === "ai"
-      ? (r.mode === "online"
-        ? `Written by ${r.model} (Google, online) from the answer text, with emails, phone numbers and the candidate's name removed.`
-        : `Written by ${r.model} on this computer.`) + dropped
-      : r.mode === "rules" ? "Written by simple rules (the room runs without an AI model)."
-      : "Written by simple rules because the AI model did not answer. Check that Ollama is running (ollama pull llama3.2).";
   } catch (e) {
-    if (job === fuJob) $("asknext").innerHTML = `<p class="note">Could not write follow-ups: ${e.message}</p>`;
+    if (job === fuJob) list.innerHTML = `<p class="note">Could not write follow-ups: ${esc(e.message)}</p>`;
   } finally {
     if (job === fuJob) $("btnFollowups").disabled = false;
   }

@@ -52,7 +52,7 @@ from typing import Any, Callable, Mapping
 
 import numpy as np
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from integrity.signals import DeliveryBaseline
@@ -217,6 +217,9 @@ class Room:
 
     def speaker_baseline(self) -> DeliveryBaseline:
         return self.delivery.setdefault(self.candidate_name, DeliveryBaseline())
+
+
+LIVE_TEXT_WORDS = 120  # the rolling window of the candidate's words scored for AI-written text
 
 
 class FollowupRequest(BaseModel):
@@ -495,6 +498,55 @@ def add_room_routes(app: FastAPI, transcriber: Any, monitor: Any, echo_factory: 
         result = await asyncio.get_running_loop().run_in_executor(None, run)
         answer["followups"] = result
         return {"answer": answer["index"], **result}
+
+    @app.post("/api/rooms/{room_id}/followups/stream", dependencies=[Depends(host_only)])
+    async def followups_stream(room_id: str, req: FollowupRequest) -> StreamingResponse:
+        """The same follow-ups as /followups, as NDJSON events while the model writes them (FollowupWriter.stream)."""
+        room = room_or_404(room_id)
+        if not room.answers:
+            raise HTTPException(status_code=409, detail="no answers yet")
+        answer = room.answers[-1] if req.answer is None else next((a for a in room.answers if a["index"] == req.answer), None)
+        if answer is None:
+            raise HTTPException(status_code=404, detail="no such answer")
+        previous = [i["question"] for a in room.answers for i in (a.get("followups") or {}).get("items", [])]
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+
+        def run() -> None:
+            try:
+                with followup_lock:
+                    for event in writer.stream(answer["question"], answer["text"], list(room.transcript), previous,
+                                               candidate_name=room.candidate_name):
+                        if event["type"] == "done":
+                            answer["followups"] = {k: v for k, v in event.items() if k != "type"}
+                        loop.call_soon_threadsafe(queue.put_nowait, event)
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, None)
+
+        loop.run_in_executor(None, run)
+
+        async def events():  # type: ignore[no-untyped-def]
+            yield json.dumps({"type": "start", "answer": answer["index"]}) + "\n"
+            while (event := await queue.get()) is not None:
+                yield json.dumps(event) + "\n"
+
+        return StreamingResponse(events(), media_type="application/x-ndjson")
+
+    @app.get("/api/rooms/{room_id}/live_text", dependencies=[Depends(host_only)])
+    def live_text(room_id: str) -> dict[str, Any]:
+        """The AI-written score of the candidate's latest words (rolling, not per answer)."""
+        room = room_or_404(room_id)
+        words: list[str] = []
+        for seg in reversed(room.transcript):
+            if seg["speaker"] != "candidate":
+                continue
+            words = seg["text"].split() + words
+            if len(words) >= LIVE_TEXT_WORDS:
+                break
+        text = " ".join(words[-LIVE_TEXT_WORDS:])
+        if not text:
+            return {"ai_probability": None, "level": "too_short", "words": 0}
+        return model("echo").assess(text)
 
     @app.get("/api/rooms/{room_id}/report", dependencies=[Depends(host_only)])
     def report(room_id: str) -> dict[str, Any]:

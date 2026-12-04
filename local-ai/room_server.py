@@ -87,7 +87,7 @@ def create_room_app(port: int, scheme: str, whisper_model: str, transcriber=None
                     embed_model: str = server.DEFAULT_EMBED_MODEL, study_dir: Path | None = None,
                     tunnel_url: str | None = None, cloud_transcription: bool = False,
                     gaze_model: Path | None = None, gaze_tta: bool = False, ice=None,
-                    peer_grace: float | None = None) -> FastAPI:
+                    peer_grace: float | None = None, echo_similarity: bool = True) -> FastAPI:
     from room.followups import FollowupWriter
     from room.similarity import ReferenceWriter, SimilarityChecker
     from room.study import StudyRecorder
@@ -96,7 +96,8 @@ def create_room_app(port: int, scheme: str, whisper_model: str, transcriber=None
 
     writer = followup_writer or FollowupWriter(mode=followups)
     references = reference_writer or ReferenceWriter(writer.mode, writer.settings)
-    similarity = SimilarityChecker(references, embedder or server.FastEmbedder(embed_model), embed_model)
+    similarity = (SimilarityChecker(references, embedder or server.FastEmbedder(embed_model), embed_model)
+                  if echo_similarity else None)
     study = None
     if study_dir is not None:
         study = StudyRecorder(study_dir, info={"whisper_model": whisper_model, "followup_mode": writer.mode,
@@ -146,6 +147,9 @@ def main() -> None:
                         help="transcription backend: local (faster-whisper on this computer) or groq (Groq cloud API, needs OPENMEET_GROQ_API_KEY)")
     parser.add_argument("--followups", choices=("local", "online", "rules"), default=None,
                         help="where follow-up questions and reference answers come from (default: OPENMEET_ROOM_FOLLOWUPS or local)")
+    parser.add_argument("--echo-similarity", action="store_true",
+                        help="also compare each answer with reference answers the follow-up model writes "
+                             "(off by default: an extra model call per answer, and uncalibrated with Gemini)")
     parser.add_argument("--study", type=Path, default=None, metavar="DIR",
                         help="study mode: with the candidate's consent, save labelled answers under DIR (outside the repository)")
     parser.add_argument("--tunnel", action="store_true",
@@ -216,7 +220,7 @@ def main() -> None:
         app = create_room_app(args.port, scheme, args.whisper_model, transcriber=transcriber,
                               followups=args.followups, study_dir=args.study, tunnel_url=tunnel_url,
                               cloud_transcription=args.transcription == "groq", gaze_model=args.gaze_model,
-                              gaze_tta=args.gaze_tta, ice=ice)
+                              gaze_tta=args.gaze_tta, ice=ice, echo_similarity=args.echo_similarity)
     except ValueError as error:  # a study folder inside the repository
         parser.error(str(error))
     host = args.host or ("127.0.0.1" if args.no_https else "0.0.0.0")
@@ -233,7 +237,7 @@ def main() -> None:
     where = {"local": f"{settings.ollama_model} on this computer (Ollama)", "online": f"{settings.gemini_model} (Google, online)",
              "rules": "simple rules"}[mode]
     print(f"\nOpenMeet Room: open {scheme}://localhost:{args.port} on this computer.")
-    print(f"  follow-up questions and reference answers: {where}")
+    print(f"  follow-up questions{' and reference answers' if args.echo_similarity else ''}: {where}")
     if tunnel_url:
         print(f"  Anyone with the link can reach this room's join page: {tunnel_url}")
     if args.study:
