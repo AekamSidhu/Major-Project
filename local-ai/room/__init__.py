@@ -70,16 +70,24 @@ STUDY_TERMS_OFFLINE = "Nothing goes to an online service, and nothing is recorde
 GROQ_TERMS = "Your speech (audio) is sent to Groq, an online service, to be transcribed."
 
 
-def consent_terms(*, groq: bool, online: bool, study: bool) -> str:
+def relay_terms(relay: str) -> str:
+    return (f"If your network blocks a direct connection, the call's audio and video pass through a relay ({relay}) "
+            "in encrypted form, which the relay cannot see or hear.")
+
+
+def consent_terms(*, groq: bool, online: bool, study: bool, relay: str | None = None) -> str:
     """The sentence on the join page that says what leaves the interviewer's computer.
 
     `groq`: the candidate's audio goes to Groq for transcription; `online`: the text of the
-    questions and answers goes to Google Gemini for follow-ups. Without either, the offline
-    sentence; without groq, the sentences used before cloud transcription existed."""
-    if not groq and not online:
+    questions and answers goes to Google Gemini for follow-ups; `relay`: who runs the TURN relay the
+    call may pass through (room/ice.py). Without any of them, the offline sentence; without groq,
+    the sentences used before cloud transcription existed."""
+    if not groq and not online and not relay:
         return STUDY_TERMS_OFFLINE if study else OFFLINE_TERMS
     record = "Nothing is recorded unless you join the study below." if study else "Nothing is recorded."
     sentences = [GROQ_TERMS] if groq else []
+    if relay:
+        sentences.append(relay_terms(relay))
     sentences.append(record)
     if online:
         sentences.append("To suggest follow-up questions and to write the comparison answers, the "
@@ -232,12 +240,16 @@ class LabelRequest(BaseModel):
 def add_room_routes(app: FastAPI, transcriber: Any, monitor: Any, echo_factory: Any, reading_factory: Any,
                     port: int, scheme: str, whisper_model: str, followup_writer: Any = None,
                     similarity: Any = None, study: Any = None,
-                    tunnel_url: str | None = None, cloud_transcription: bool = False) -> dict[str, Room]:
+                    tunnel_url: str | None = None, cloud_transcription: bool = False,
+                    ice: Any = None) -> dict[str, Room]:
     """`similarity`: a room.similarity.SimilarityChecker (None: echo similarity unavailable);
     `study`: a room.study.StudyRecorder in study mode; `cloud_transcription`: the candidate's
-    audio goes to a cloud service (Groq), which the join page states."""
+    audio goes to a cloud service (Groq), which the join page states; `ice`: a room.ice.IceServers
+    (None: STUN only, no relay)."""
     from .followups import FollowupWriter
+    from .ice import IceServers, has_turn
 
+    ice = ice or IceServers({})
     rooms: dict[str, Room] = {}
     infer_lock = threading.Lock()
     followup_lock = threading.Lock()
@@ -286,7 +298,8 @@ def add_room_routes(app: FastAPI, transcriber: Any, monitor: Any, echo_factory: 
     def join_page(room_id: str) -> str:
         html = page("guest.html")
         # The candidate agrees to what actually happens: audio to Groq, text to Gemini.
-        terms = consent_terms(groq=cloud_transcription, online=writer.online, study=study is not None)
+        terms = consent_terms(groq=cloud_transcription, online=writer.online, study=study is not None,
+                              relay=ice.relay_name)
         html = html.replace(OFFLINE_TERMS, terms)
         if study is not None:
             html = html.replace(STUDY_SLOT, study.consent_html())
@@ -310,7 +323,7 @@ def add_room_routes(app: FastAPI, transcriber: Any, monitor: Any, echo_factory: 
                 "followup_model": writer.model_name, "followup_model_ok": writer.model_ok,
                 "followup_error": writer.last_error,
                 "reference_model": similarity.writer.model_name if similarity and similarity.writer.available else None,
-                "tunnel_url": tunnel_url,
+                "tunnel_url": tunnel_url, "relay": ice.relay_name, "relay_error": ice.error,
                 "study": {"enabled": True, "conditions": list(study.conditions)} if study else {"enabled": False}}
 
     @app.post("/api/rooms/{room_id}/transcribe", dependencies=[Depends(host_only)])
@@ -519,7 +532,10 @@ def add_room_routes(app: FastAPI, transcriber: Any, monitor: Any, echo_factory: 
             if room.study_consent:
                 study.save_session(room)
         other = "guest" if role == "host" else "host"
-        await ws.send_text(json.dumps({"type": "hello", "role": role, "peer_present": other in room.sockets}))
+        # Each browser gets the ICE servers (with short-lived TURN credentials) only after its key checked out.
+        servers = await asyncio.get_running_loop().run_in_executor(None, ice.servers)
+        await ws.send_text(json.dumps({"type": "hello", "role": role, "peer_present": other in room.sockets,
+                                       "ice": servers, "relay": has_turn(servers)}))
         if other in room.sockets:
             await _send(room.sockets[other], {"type": "peer-joined", "role": role, "name": room.candidate_name})
         try:

@@ -2,7 +2,32 @@
 // Video and audio go browser to browser (WebRTC); the server only relays the
 // offer, answer and network candidates between the two pages.
 
-const ICE = [{ urls: "stun:stun.l.google.com:19302" }]; // finds a route across NATs; no media passes through it
+// STUN finds a direct route across NATs. When the interviewer set up a TURN relay (room/ice.py), the
+// server's "hello" adds it, so calls still connect when the networks block a direct route (mobile
+// data, phone hotspots); the relay passes on encrypted media it cannot read.
+let ice = [{ urls: "stun:stun.l.google.com:19302" }];
+
+/** Use the ICE servers from the server's "hello" message (kept as they were when it has none). */
+export function useIce(servers) {
+  if (Array.isArray(servers) && servers.length) ice = servers;
+}
+
+/** "relayed" or "direct" once connected (from the selected candidate pair), null when unknown. */
+export async function route(pc) {
+  try {
+    const stats = await pc.getStats();
+    let pair = null;
+    stats.forEach((s) => {
+      if (s.type === "transport" && s.selectedCandidatePairId) pair = stats.get(s.selectedCandidatePairId);
+    });
+    if (!pair) stats.forEach((s) => { if (s.type === "candidate-pair" && s.nominated && s.state === "succeeded") pair = s; });
+    const local = pair && stats.get(pair.localCandidateId), remote = pair && stats.get(pair.remoteCandidateId);
+    if (!local || !remote) return null;
+    return local.candidateType === "relay" || remote.candidateType === "relay" ? "relayed" : "direct";
+  } catch {
+    return null;
+  }
+}
 
 // Camera and microphone, or with ?fake=1 a generated picture and tone (for testing without devices).
 export async function getMedia() {
@@ -64,7 +89,9 @@ export function connect(room, role, key, name, onMessage, extra = {}) {
 
 // A peer connection carrying `local` tracks; `onTrack(stream)` gets the other side's media.
 export function makePeer(local, signal, onTrack, onState) {
-  const pc = new RTCPeerConnection({ iceServers: ICE });
+  // ?relay=1 sends everything through the relay: for testing that the TURN setup works.
+  const policy = new URLSearchParams(location.search).has("relay") ? "relay" : "all";
+  const pc = new RTCPeerConnection({ iceServers: ice, iceTransportPolicy: policy });
   local.getTracks().forEach((t) => pc.addTrack(t, local));
   pc.ontrack = (e) => onTrack(e.streams[0]);
   pc.onicecandidate = (e) => e.candidate && signal.send({ type: "ice", candidate: e.candidate });

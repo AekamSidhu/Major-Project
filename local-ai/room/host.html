@@ -158,7 +158,7 @@
   </aside>
 </main>
 <script type="module">
-import { getMedia, connect, makePeer, handleSignal, toggleTrack, showSelf, questionAsked, questionText, referencesWhenAsked } from "/room.js";
+import { getMedia, connect, makePeer, handleSignal, toggleTrack, showSelf, questionAsked, questionText, referencesWhenAsked, useIce, route } from "/room.js";
 const $ = (id) => document.getElementById(id);
 const pct = (p) => (p == null ? "–" : Math.round(p * 100) + "%");
 const LABEL = { low: "low", possible: "possible", high: "high", too_short: "too short", not_enough_gaze: "no gaze", no_gaze: "no gaze",
@@ -207,17 +207,22 @@ catch (e) {  // still useful receive-only: the candidate's video, gaze and trans
 }
 showSelf($("self"), local);
 $("btnMic").innerHTML = ICON.mic; $("btnCam").innerHTML = ICON.cam;
-let pc = null, remoteStream = null, candidateName = "", connectedAt = null;
+let pc = null, remoteStream = null, candidateName = "", connectedAt = null, relay = false;
 const STATES = { connected: "connected", connecting: "connecting…", disconnected: "reconnecting…", failed: "could not connect" };
 const signal = connect(room.room, "host", room.host_key, "", async (m) => {
+  if (m.type === "hello") { useIce(m.ice); relay = !!m.relay; }
   if (m.type === "peer-joined" || (m.type === "hello" && m.peer_present)) {
     candidateName = m.name || "";
+    setPill("pillPeer", esc(candidateName || "candidate") + " " + STATES.connecting, "");
     if (pc) pc.close();
-    pc = makePeer(local, signal, onRemote, (s) => {
-      const ok = s === "connected";
-      setPill("pillPeer", (candidateName || "candidate") + " " + (STATES[s] || s), ok ? "on" : s === "failed" ? "bad" : "");
+    const peer = pc = makePeer(local, signal, onRemote, (s) => {
+      const ok = s === "connected", who = esc(candidateName || "candidate");
+      // Without a relay, "could not connect" usually means the two networks block a direct route.
+      const hint = s === "failed" && !relay ? " (no TURN relay set up)" : "";
+      setPill("pillPeer", who + " " + (STATES[s] || s) + hint, ok ? "on" : s === "failed" ? "bad" : "");
       $("waiting").classList.toggle("out", ok || s === "disconnected");
       if (ok && !connectedAt) connectedAt = Date.now();
+      if (ok) route(peer).then((r) => { if (r && pc === peer && peer.connectionState === "connected") setPill("pillPeer", `${who} connected · ${r}`, "on"); });
     });
     await pc.setLocalDescription(await pc.createOffer());
     signal.send({ type: "offer", sdp: pc.localDescription });
