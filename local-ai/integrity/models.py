@@ -124,8 +124,10 @@ class ReadingResult:
         return not self.early
 
     def as_dict(self) -> dict[str, Any]:
-        return {"reading_probability": self.probability, "level": self.level, "window_probabilities": self.windows,
-                "valid_fraction": self.valid_fraction, "early": self.early, "calibrated": self.calibrated}
+        # Plain floats: a numpy float32 here breaks the JSON response (and with it the answer and its follow-ups).
+        return {"reading_probability": float(self.probability), "level": self.level,
+                "window_probabilities": [float(w) for w in self.windows],
+                "valid_fraction": float(self.valid_fraction), "early": self.early, "calibrated": self.calibrated}
 
 
 def _early_reading_score(frames: np.ndarray) -> float:
@@ -218,7 +220,7 @@ class ReadingModel:
         vf = float(np.isfinite(window).all(axis=1).mean())
         if vf < min_valid:
             return None
-        prob = _early_reading_score(window)
+        prob = float(_early_reading_score(window))
         if prob <= 0:
             return None
         return ReadingResult(prob, level(prob, self.window_possible, self.window_high),

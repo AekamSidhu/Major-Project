@@ -610,6 +610,83 @@ def test_streamed_followups_show_partial_questions_and_pass_the_guardrails(monke
     assert broken[0] == {"type": "reset"} and broken[-1]["source"] == "rules" and broken[-1]["items"]
 
 
+def test_a_slow_model_gets_interim_followups_that_its_own_replace(monkeypatch):  # type: ignore[no-untyped-def]
+    # llama3.2 on a laptop CPU took minutes; the host must not stare at "Writing follow-ups…" meanwhile.
+    import time as _time
+
+    from langchain_core.runnables import RunnableGenerator
+
+    from room import followups as fu
+    line = '{"question": "How did you measure the 40% drop in p99 latency?", "reason": "No method.", "priority": "high"}\n'
+
+    def slow(inputs):  # type: ignore[no-untyped-def]
+        for _ in inputs:
+            pass
+        _time.sleep(0.6)
+        yield line
+
+    monkeypatch.setattr(fu, "make_llm", lambda mode, settings: RunnableGenerator(slow))
+    w = FollowupWriter(mode="online", settings=Settings(gemini_key="test"))
+    w.interim_after = 0.2
+    events = list(w.stream("Tell me about a project.", ANSWER, [], []))
+    kinds = [e["type"] for e in events]
+    assert kinds[0] == "interim" and events[0]["items"], kinds  # rule-based, shown while waiting
+    assert kinds.count("interim") == 1 and "item" in kinds and events[-1]["source"] == "ai"
+    assert events[-1]["items"][0]["question"].startswith("How did you measure")
+
+    def quick(inputs):  # type: ignore[no-untyped-def]
+        for _ in inputs:
+            pass
+        yield line
+
+    w.interim_after = 5.0  # a quick model never triggers it
+    monkeypatch.setattr(fu, "make_llm", lambda mode, settings: RunnableGenerator(quick))
+    w._stream_chain = None
+    assert "interim" not in [e["type"] for e in w.stream("Tell me about a project.", ANSWER, [], [])]
+    assert 'ev.type === "interim"' in HOST_HTML.read_text(encoding="utf-8")
+
+
+def test_a_stalled_online_request_is_sent_again_and_the_first_to_answer_wins(monkeypatch):  # type: ignore[no-untyped-def]
+    # Gemini sometimes sits over a minute before its first token; a repeated request is usually quick.
+    import time as _time
+
+    from langchain_core.runnables import RunnableGenerator
+
+    from room import followups as fu
+    calls: list[int] = []
+    stalled = '{"question": "STALLED: should never be shown?", "reason": "x", "priority": "high"}\n'
+    fresh = '{"question": "How did you measure the 40% drop in p99 latency?", "reason": "No method.", "priority": "high"}\n'
+
+    def model(inputs):  # type: ignore[no-untyped-def]
+        for _ in inputs:
+            pass
+        calls.append(1)
+        if len(calls) == 1:
+            _time.sleep(1.5)  # the first request stalls
+            yield stalled
+        else:
+            yield fresh
+
+    monkeypatch.setattr(fu, "make_llm", lambda mode, settings: RunnableGenerator(model))
+    w = FollowupWriter(mode="online", settings=Settings(gemini_key="test"))
+    w.hedge_after, w.interim_after = 0.2, 5.0
+    started = _time.monotonic()
+    events = list(w.stream("Tell me about a project.", ANSWER, [], []))
+    assert _time.monotonic() - started < 1.2  # did not wait for the stalled request
+    assert len(calls) == 2 and events[-1]["source"] == "ai"
+    shown = [e["question"] for e in events if e["type"] in ("item", "partial")]
+    assert shown and all("STALLED" not in q for q in shown)
+
+    # Local (Ollama on this computer): never a second request, it would only share the same CPU.
+    calls.clear()
+    monkeypatch.setattr(fu, "make_llm", lambda mode, settings: RunnableGenerator(model))
+    local = FollowupWriter(mode="local")
+    local.hedge_after, local.interim_after = 0.2, 5.0
+    started = _time.monotonic()
+    list(local.stream("Tell me about a project.", ANSWER, [], []))
+    assert len(calls) == 1 and _time.monotonic() - started >= 1.4  # waited for its one request
+
+
 def test_live_text_scores_the_candidates_latest_words():
     app, _ = make()
     local, remote = TestClient(app, client=LOCAL, headers=LOCAL_HEADERS), TestClient(app, client=REMOTE)
@@ -958,6 +1035,32 @@ def test_question_is_what_the_interviewer_began_before_the_candidate(tmp_path): 
     assert run.returncode == 0, run.stderr
     assert json.loads(run.stdout) == {"n": 2, "text": "Why Postgres? Is that so?"}
     assert "questionAsked" in HOST_HTML.read_text(encoding="utf-8")
+
+
+def test_question_leaves_out_what_the_mic_heard_while_waiting(tmp_path):  # type: ignore[no-untyped-def]
+    # Before the first answer the host has heard everything since the page opened: Whisper's filler for
+    # background noise, small talk. Only the last stretch of speech before the answer (no pause over
+    # QUESTION_GAP_S, measured from a segment's end) is the question. Out-of-order segments are fine.
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    (tmp_path / "room.mjs").write_text(ROOM_JS.read_text(encoding="utf-8"), encoding="utf-8")
+    driver = tmp_path / "driver.mjs"
+    driver.write_text(
+        "import { questionAsked, questionText } from './room.mjs';\n"
+        "const r = (start, end, text) => ({ start, end, text, job: null });\n"
+        "const heard = [r(0, 1, 'Thank you.'), r(30, 31, 'Amen.'), r(95, 97, 'Is the transcription working?'),\n"
+        "  r(140, 146, 'So, tell me about a machine learning project'), r(152, 158, 'that you did in class?'),\n"
+        "  r(147, 151, 'any of them,')];\n"  # began inside the question, transcribed last
+        "const long = [r(0, 20, 'A question that runs'), r(20.5, 40, 'past twenty seconds?')];\n"  # starts 20 s apart
+        "console.log(JSON.stringify({ q: questionText(questionAsked(heard, 160)),\n"
+        "  long: questionText(questionAsked(long, 41)), none: questionAsked([], 5).length }));\n",
+        encoding="utf-8")
+    run = subprocess.run([node, str(driver)], capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stderr
+    assert json.loads(run.stdout) == {
+        "q": "So, tell me about a machine learning project that you did in class? any of them,",
+        "long": "A question that runs past twenty seconds?", "none": 0}
 
 
 def test_references_are_sent_once_the_question_is_back_during_the_answer(tmp_path):  # type: ignore[no-untyped-def]

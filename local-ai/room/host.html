@@ -434,7 +434,7 @@ function onSpeechStart(speaker, t) {
 function emitSegment(speaker, start, end, chunks) {
   const target = speaker === "candidate" ? answer : null;
   if (target) target.end = Math.max(target.end, end);
-  const heardRec = speaker === "interviewer" ? { start, text: "", job: null } : null;
+  const heardRec = speaker === "interviewer" ? { start, end, text: "", job: null } : null;
   if (heardRec) heard.push(heardRec);
   const job = post(`/api/rooms/${room.room}/transcribe?speaker=${speaker}&start=${start}&end=${end}`, null, wav(chunks))
     .then((seg) => {
@@ -521,6 +521,10 @@ async function suggest(index) {
     else if (ev.type === "item") fuFinal(row(ev.index), ev);
     else if (ev.type === "drop") { const b = rows.get(ev.index); if (b) b.remove(); rows.delete(ev.index); }
     else if (ev.type === "reset") { list.innerHTML = ""; rows.clear(); started = true; }
+    else if (ev.type === "interim" && !started) {  // the model is slow: simple suggestions until its own arrive
+      list.innerHTML = '<p class="note writing"><span class="dot"></span>Quick suggestions while the model writes…</p>';
+      ev.items.forEach((f) => { const b = fuRow(); fuFinal(b, f); list.append(b); });
+    }
     else if (ev.type === "done" && !ev.items.length) list.innerHTML = '<p class="note empty">No follow-ups for this answer.</p>';
   };
   try {

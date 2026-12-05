@@ -28,7 +28,10 @@ from __future__ import annotations
 import json
 import logging
 import os
+import queue
 import re
+import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator, Literal
@@ -46,6 +49,12 @@ LOG = logging.getLogger("openmeet.room.followups")
 MODES = ("local", "online", "rules")
 MAX_ANSWER_CHARS = 6000
 MAX_TRANSCRIPT_CHARS = 4000
+# A streamed request that has shown nothing after this many seconds shows the rule-based follow-ups
+# meanwhile ("interim"), so the interviewer is never left waiting on a slow model (llama3.2 on a laptop
+# CPU took over 3 minutes); the model's own replace them as soon as its first question streams in.
+INTERIM_AFTER_S = float(os.environ.get("OPENMEET_ROOM_INTERIM_AFTER", "8"))
+# Online only: a streamed request with no output after this many seconds is sent again (see stream()).
+HEDGE_AFTER_S = float(os.environ.get("OPENMEET_ROOM_HEDGE_AFTER", "10"))
 ENV_FILE = Path.home() / ".openmeet" / "room.env"
 
 SYSTEM = f"""You are the follow-up assistant inside OpenMeet, used by an interviewer during a live job \
@@ -299,6 +308,8 @@ class FollowupWriter:
         self._stream_chain: Runnable | None = None
         self.model_ok: bool | None = None  # unknown until the first call
         self.last_error = ""
+        self.interim_after = INTERIM_AFTER_S
+        self.hedge_after = HEDGE_AFTER_S
 
     @property
     def model_name(self) -> str | None:
@@ -346,6 +357,9 @@ class FollowupWriter:
         {"type": "item", "index": i, ...follow-up}            passed the guardrails
         {"type": "drop", "index": i, "reason": "..."}         held back by the guardrails
         {"type": "done", "source", "mode", "model", "items"}  the final list (rules when the model gave nothing)
+        {"type": "interim", "items": [...]}                   rule-based follow-ups to show meanwhile, sent once
+                                                              when the model has streamed nothing after
+                                                              `interim_after` seconds; its first question replaces them
         """
         if self._model is not None or self.mode == "rules" or not answer.strip():  # tests and rules: no streaming
             result = self.write(question, answer, transcript, previous, candidate_name)
@@ -378,10 +392,73 @@ class FollowupWriter:
                 yield {"type": "drop", "index": index, "reason": why}
             index += 1
 
+        # The model streams on its own thread, so a slow start can be noticed: after `interim_after` s the
+        # rule-based follow-ups are shown meanwhile, and online, after `hedge_after` s with no output, the same
+        # request is sent again and whichever streams first is used. Gemini sometimes sits over a minute
+        # before its first token (7.6 s, then 75 s, for the same prompt); a fresh request is usually quick.
+        # Not local: a second llama3.2 request would only halve the speed of the first on the same CPU.
+        chunks: queue.Queue[tuple[int, str, Any]] = queue.Queue()
+        stops: dict[int, threading.Event] = {}
+
+        def produce(chain: Runnable, attempt: int) -> None:
+            try:
+                for chunk in chain.stream(data):
+                    if stops[attempt].is_set():
+                        return
+                    chunks.put((attempt, "chunk", chunk))
+                chunks.put((attempt, "end", None))
+            except Exception as error:  # handed to the consumer below, which falls back to rules
+                chunks.put((attempt, "error", error))
+
+        def start(chain: Runnable, attempt: int) -> None:
+            stops[attempt] = threading.Event()
+            threading.Thread(target=produce, args=(chain, attempt), daemon=True, name=f"followups-stream-{attempt}").start()
+
         try:
             if self._stream_chain is None:
                 self._stream_chain = RunnableLambda(guard_input) | STREAM_PROMPT | make_llm(self.mode, self.settings)
-            for chunk in self._stream_chain.stream(data):
+            begun = time.monotonic()
+            start(self._stream_chain, 1)
+            running, winner = {1}, 0  # winner: the request whose output is used (0 until one streams)
+            interim_due = begun + self.interim_after
+            hedge_due: float | None = begun + self.hedge_after if self.online else None
+            waiting = True  # nothing from the model on screen yet, and no interim list either
+            while True:
+                timers = ([interim_due] if waiting else []) + ([hedge_due] if hedge_due is not None and not winner else [])
+                try:
+                    attempt, kind, chunk = chunks.get(timeout=max(0.0, min(timers) - time.monotonic()) if timers else None)
+                except queue.Empty:
+                    now = time.monotonic()
+                    if hedge_due is not None and not winner and now >= hedge_due:
+                        hedge_due = None
+                        LOG.info("follow-up model silent after %.0f s: sending the request again", self.hedge_after)
+                        running.add(2)
+                        start(self._stream_chain, 2)
+                    if waiting and now >= interim_due:
+                        waiting = False
+                        LOG.info("follow-up model slow (nothing after %.0f s): showing rule-based ones meanwhile",
+                                 self.interim_after)
+                        yield {"type": "interim", "items": rule_followups(question, answer, previous)}
+                    continue
+                if winner and attempt != winner:
+                    continue  # the slower request's output: ignored (it stops at its next chunk)
+                if kind in ("error", "end") and not winner:
+                    running.discard(attempt)
+                    if running:  # the other request may still answer
+                        LOG.info("follow-up request %d gave nothing (%s); waiting for the other", attempt,
+                                 type(chunk).__name__ if kind == "error" else "empty")
+                        continue
+                if kind == "error":
+                    raise chunk
+                if kind == "end":
+                    break
+                if not winner:
+                    winner = attempt
+                    for other, event in stops.items():
+                        if other != attempt:
+                            event.set()
+                    if attempt != 1:
+                        LOG.info("follow-ups: the repeated request answered first")
                 buffer += _chunk_text(chunk)
                 while "\n" in buffer and len(kept) < MAX_FOLLOWUPS:
                     line, buffer = buffer.split("\n", 1)
@@ -395,6 +472,8 @@ class FollowupWriter:
                     if text != shown:
                         shown = text
                         yield {"type": "partial", "index": index, "question": text}
+                if index or shown:  # a question (or a dropped one) has reached the screen
+                    waiting = False
             if buffer.strip() and len(kept) < MAX_FOLLOWUPS:
                 yield from finish(buffer)
             if kept:
@@ -411,6 +490,9 @@ class FollowupWriter:
                 yield {"type": "done", "source": "ai", "mode": self.mode, "model": self.model_name, "items": kept,
                        "dropped": dropped}
                 return
+        finally:
+            for event in stops.values():  # enough follow-ups, or the host went away: model threads stop at their next chunk
+                event.set()
         items = rule_followups(question, answer, previous)
         yield {"type": "reset"}
         for i, item in enumerate(items):
