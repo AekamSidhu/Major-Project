@@ -184,6 +184,9 @@ export async function handleSignal(pc, signal, m) {
   }
 }
 
+/** Seconds of interviewer silence that separate the question from whatever was said before it. */
+export const QUESTION_GAP_S = 8;
+
 /**
  * The interviewer's segments that make the question of an answer: those that began before the
  * candidate did. Segments are timed by when they were spoken, not when their text came back, so a
@@ -191,7 +194,19 @@ export async function handleSignal(pc, signal, m) {
  * (begins after the candidate) is not. `heard` is [{start, text, job}] in the order sent.
  */
 export function questionAsked(heard, answerStart) {
-  return heard.filter((r) => r.start < answerStart);
+  // Only the interviewer's last stretch of speech before the answer: a pause of more than
+  // QUESTION_GAP_S ends it. Before the first answer `heard` holds everything the interviewer's mic
+  // picked up since the page opened (small talk, and noise Whisper turns into "Thank you."), which
+  // is not the question. `end` is optional (a segment without it is measured from its start).
+  const before = heard.filter((r) => r.start < answerStart);
+  const byStart = [...before].sort((a, b) => a.start - b.start);
+  let from = 0;
+  for (let i = byStart.length - 1; i > 0; i--) {
+    const prev = byStart[i - 1];
+    if (byStart[i].start - (prev.end ?? prev.start) > QUESTION_GAP_S) { from = i; break; }
+  }
+  const cutoff = byStart.length ? byStart[from].start : Infinity;
+  return before.filter((r) => r.start >= cutoff);
 }
 
 /** The question's text from the segments that make it. The early and the closing request both use it, so they match. */

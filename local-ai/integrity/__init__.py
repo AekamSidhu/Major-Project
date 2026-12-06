@@ -140,6 +140,7 @@ def add_routes(
             if live is None:
                 live = model.assess_early(monitor.series(now - EARLY_FRAMES / FPS, now))
             out["live_reading"] = live.as_dict() if live else None
+            out["reading_thresholds"] = {"possible": model.window_possible, "high": model.window_high}
             trace = monitor.series(out["gaze"]["now"] - 30.0, out["gaze"]["now"])
             out["trace_x"] = [None if v != v else round(float(v), 4) for v in trace[:, 0]]
         return out

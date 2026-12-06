@@ -159,6 +159,21 @@ def test_reading_rules_by_length_of_gaze():
     assert body["early"] is False and body["calibrated"] is True
 
 
+def test_early_score_of_a_small_sweep_is_plain_json():
+    # A sweep under 0.15 wide used to come back as numpy.float32, which FastAPI cannot serialise:
+    # /answers then failed with a 500 and the host never asked for follow-ups.
+    import json
+
+    from integrity.models import ReadingResult, _early_reading_score
+
+    t = np.linspace(0, 1, 30, dtype=np.float32)
+    score = _early_reading_score(np.stack([0.13 * t, np.zeros(30, dtype=np.float32)], axis=1))
+    assert 0 < score < 1
+    result = ReadingResult(score, "low", [score], np.float32(0.9), early=True)
+    body = json.loads(json.dumps(result.as_dict()))
+    assert body["reading_probability"] == pytest.approx(float(score))
+
+
 def test_short_gaze_without_a_sweep_is_not_enough():
     client, clock = make_client(reading=False)
     feed(client, clock, 5)
