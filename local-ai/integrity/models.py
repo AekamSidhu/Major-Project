@@ -33,6 +33,14 @@ WINDOW_FRAMES = 100
 FPS = 10.0
 HOP_FRAMES = 50
 EARLY_FRAMES = 30  # 3 seconds — fast early detection
+# A 10 s window whose horizontal gaze spread (5th to 95th percentile of x, in gaze.py's
+# iris-offset scale) is below this scores 0: the eyes hardly moved, and reading a line
+# takes a sweep. The network cannot see this itself, because to_input() scales every
+# window to unit spread, so a still gaze's webcam jitter looks like eye movement to it
+# (a still candidate climbed to 0.93). Measured on one person's webcam call, x only:
+# sitting still 0.024-0.046, reading a ~40-character window 0.097-0.11, a full-width
+# paragraph 0.20-0.39. Narrower text than that can fall under the cut. Not calibrated.
+MIN_READING_X_RANGE = 0.06
 
 
 def level(probability: float, possible: float, high: float) -> str:
@@ -230,9 +238,11 @@ class ReadingModel:
         """Score a gaze series already on the 10 fps grid, `(frames, 2)` with NaN gaps.
 
         Cut into 10 s windows every 5 s (the last window ends at the last
-        frame); windows with less than `min_valid` tracked frames are skipped.
-        The answer's score is the mean of the top half of its window scores.
-        Falls back to early detection for series shorter than 10 s.
+        frame); windows with less than `min_valid` tracked frames are skipped,
+        and windows where the eyes hardly moved sideways score 0
+        (`MIN_READING_X_RANGE`). The answer's score is the mean of the top half
+        of its window scores. Falls back to early detection for series shorter
+        than 10 s.
         """
         frames = np.asarray(frames, dtype=np.float32)
         if len(frames) < WINDOW_FRAMES:
@@ -245,7 +255,10 @@ class ReadingModel:
         windows = windows[valid >= min_valid]
         if len(windows) == 0:
             return None
-        scores = np.sort(self.window_probabilities(windows))[::-1]
+        x = windows[:, :, 0]
+        x_range = np.nanpercentile(x, 95, axis=1) - np.nanpercentile(x, 5, axis=1)
+        scores = np.where(x_range < MIN_READING_X_RANGE, 0.0, self.window_probabilities(windows))
+        scores = np.sort(scores)[::-1]
         top = float(scores[: max(1, math.ceil(len(scores) / 2))].mean())
         return ReadingResult(top, level(top, self.window_possible, self.window_high), [float(s) for s in scores],
                              float(np.isfinite(frames).all(axis=1).mean()))

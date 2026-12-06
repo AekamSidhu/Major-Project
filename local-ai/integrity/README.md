@@ -10,7 +10,13 @@ per answer in the interview room (`../room/README.md`):
    window cropped to the candidate's tile, a webcam, or a screen region the
    sidecar captures), giving a gaze series at 10 fps. A small 1-D CNN scores
    each 10 s of it; an answer's score is the mean of its top half of window
-   scores.
+   scores. The CNN sees each window scaled to the same size, so a window
+   where the eyes hardly moved sideways (5th to 95th percentile of x under
+   `MIN_READING_X_RANGE`, 0.06 in `models.py`) scores 0 without it.
+   Otherwise a still gaze's webcam jitter looks like eye movement. The cut
+   comes from one person's webcam call (sitting still 0.024-0.046, reading
+   a ~40-character window 0.097-0.11, a full-width paragraph 0.20-0.39) and
+   is not calibrated; text narrower than that can fall under it.
 2. **AI-written text.** Does the answer's transcript read like an LLM wrote
    it? TF-IDF + logistic regression over the transcript (lower case, words
    only, so formatting can't give it away).

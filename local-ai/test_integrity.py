@@ -119,6 +119,37 @@ def test_reading_network_runs_and_is_unit_free():
     assert to_input(raw).shape == (3, 3, 100)
 
 
+def sweeps(width: float, seconds: int = 20) -> np.ndarray:
+    """Lines read left to right in small saccades with a quick return sweep, `width` wide (iris-offset scale)."""
+    i = np.arange(seconds * 10)
+    x = width * ((i % 25) // 3) / 8 - width / 2
+    y = width * 0.05 * (i // 25)
+    return np.stack([x, y], axis=1).astype(np.float32)
+
+
+def test_a_still_gaze_does_not_score_as_reading():
+    # to_input() scales every window to unit spread, so the network alone scores a still gaze's webcam
+    # jitter as if it were eye movement (live, a candidate sitting still climbed to 0.93). assess()
+    # scores a window 0 when the eyes hardly moved sideways, and leaves every other window as it was.
+    from integrity.models import MIN_READING_X_RANGE
+
+    model = ReadingModel()
+    reading = sweeps(width=0.3)
+    tiny = reading * (MIN_READING_X_RANGE / 2 / 0.3)  # the same shape, too small to be eye movement
+    windows = np.stack([reading[s : s + 100] for s in (0, 50, 100)])
+    network = model.window_probabilities(windows)
+    assert network.max() > 0.8
+    np.testing.assert_allclose(model.window_probabilities(tiny[None, :100]), network[:1], atol=1e-4)
+
+    read = model.assess(reading)
+    np.testing.assert_allclose(read.windows, np.sort(network)[::-1], atol=1e-6)
+    assert read.level == "high"
+
+    still = model.assess(tiny)
+    assert still.probability == 0.0 and still.level == "low" and still.windows == [0.0, 0.0, 0.0]
+    assert not still.early and still.calibrated
+
+
 @pytest.mark.parametrize("reading", [True, False])
 def test_reading_endpoint_from_frames(reading):
     client, clock = make_client(reading)
